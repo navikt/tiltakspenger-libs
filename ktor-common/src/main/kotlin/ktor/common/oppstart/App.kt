@@ -3,9 +3,11 @@ package no.nav.tiltakspenger.libs.ktor.common.oppstart
 import io.github.oshai.kotlinlogging.KLogger
 import io.ktor.server.application.Application
 import io.micrometer.core.instrument.MeterRegistry
+import no.nav.tiltakspenger.libs.jobber.GruppertTaskExecutor
 import no.nav.tiltakspenger.libs.jobber.TaskGruppe
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
 
 /**
  * Samler de skedulerte jobbene og det de trenger for å kjøre: leader election, MDC-nøkkel, klokka schedulereren måler mot og registeret schedulereren fører målingene i.
@@ -30,6 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param meterRegistry Registeret som mottar målinger fra de skedulerte jobbene.
  * @param tasks Skedulerte jobber; hver [Task] kjøres seriellt på sitt eget intervall (tom liste = ingen).
  * @param taskGrupper Eksplisitte task-grupper for finkornet styring (batching/parallell/drenering) (tom liste = ingen).
+ * @param loggFeilVedVarighetOver Bruker en kjøring av en jobb mer enn dette, logges det som feil.
+ *   Default [GruppertTaskExecutor.STANDARD_LOGG_FEIL_VED_VARIGHET_OVER].
  */
 class Jobboppsett(
     val mdcCallIdKey: String,
@@ -38,6 +42,7 @@ class Jobboppsett(
     val meterRegistry: MeterRegistry,
     val tasks: List<Task> = emptyList(),
     val taskGrupper: List<TaskGruppe> = emptyList(),
+    val loggFeilVedVarighetOver: Duration = GruppertTaskExecutor.STANDARD_LOGG_FEIL_VED_VARIGHET_OVER,
 )
 
 /**

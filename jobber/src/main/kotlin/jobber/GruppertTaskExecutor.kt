@@ -16,6 +16,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Kjører flere [TaskGruppe]-r med hvert sitt [TaskGruppe.intervall].
@@ -36,6 +37,9 @@ import kotlin.time.Duration.Companion.seconds
  *  7. Tidspunktet for siste vellykkede kjøring settes per gruppe.
  *     En runde der alle tasks melder [TaskResultat.IngenArbeid] teller som vellykket.
  *     En runde som hoppes over av [runJobCheck] fordi poden ikke er leder eller ikke er klar, teller ikke som vellykket.
+ *  8. Hver kjøring av en gruppe tidsmåles med monoton tid.
+ *     Hadde kjøringen arbeid, logges varigheten på debug-nivå; uten arbeid står varigheten i «ingen arbeid»-linjen fra punkt 6.
+ *     Bruker en kjøring mer enn [loggFeilVedVarighetOver], logges det på error-nivå uansett [enableDebuggingLogging].
  *
  * [runJobCheck] (readiness + leder) evalueres kun når minst én gruppe faktisk har forfalt, slik at vi ikke gjør leder-oppslag på hvert tikk.
  * For de serielle gruppene evalueres [runJobCheck] én gang per oppvåkning, felles for alle due grupper.
@@ -49,6 +53,7 @@ class GruppertTaskExecutor private constructor(
     private val clock: Clock,
     meterRegistry: MeterRegistry,
     private val enableDebuggingLogging: Boolean,
+    private val loggFeilVedVarighetOver: Duration,
 ) {
 
     val jobName: String = "gruppertTaskExecutor"
@@ -95,12 +100,15 @@ class GruppertTaskExecutor private constructor(
                     due.forEach { nesteKjøring[it.navn] = nesteKjøringEtter(it, etterRunden) }
                 },
                 ifRight = {
-                    val ingenArbeid = due.map { gruppe -> kjørMedDrenering(gruppe) }.all { it }
+                    val kjøringer = due.map { gruppe -> gruppe to kjørMedDrenering(gruppe) }
                     // Neste kjøring regnes fra slutten av hele runden, slik at grupper med likt intervall holder seg i samme runde.
                     val etterRunden = Instant.now(clock)
                     due.forEach { nesteKjøring[it.navn] = nesteKjøringEtter(it, etterRunden) }
-                    if (ingenArbeid && due.isNotEmpty() && enableDebuggingLogging) {
-                        log.debug { "Ingen av jobbene hadde arbeid i denne runden: ${due.joinToString { it.navn }}" }
+                    if (kjøringer.all { it.second.ingenArbeid } && due.isNotEmpty() && enableDebuggingLogging) {
+                        log.debug {
+                            "Ingen av jobbene hadde arbeid i denne runden: " +
+                                kjøringer.joinToString { (gruppe, kjøring) -> "${gruppe.navn} (${kjøring.varighet.inWholeMilliseconds} ms)" }
+                        }
                     }
                 },
             )
@@ -118,9 +126,9 @@ class GruppertTaskExecutor private constructor(
                     }
                 },
                 ifRight = {
-                    val ingenArbeid = kjørMedDrenering(gruppe)
-                    if (ingenArbeid && enableDebuggingLogging) {
-                        log.debug { "Jobben '${gruppe.navn}' hadde ikke arbeid i denne runden." }
+                    val kjøring = kjørMedDrenering(gruppe)
+                    if (kjøring.ingenArbeid && enableDebuggingLogging) {
+                        log.debug { "Jobben '${gruppe.navn}' hadde ikke arbeid i denne runden (brukte ${kjøring.varighet.inWholeMilliseconds} ms)." }
                     }
                 },
             )
@@ -134,11 +142,11 @@ class GruppertTaskExecutor private constructor(
     /**
      * Kjører gruppen én gang, og – dersom [TaskGruppe.kjørKontinuerligTilTom] – på nytt til det ikke er mer arbeid.
      * Avbryter dreneringen dersom executoren stoppes ([currentCoroutineContext] ikke lenger aktiv).
-     * Returnerer om gruppen var uten arbeid, altså at samtlige tasks i første kjøring meldte [TaskResultat.IngenArbeid].
+     * Returnerer første kjøring, slik at kalleren kan avgjøre om gruppen var uten arbeid og logge hvor lang tid den brukte.
      */
-    private suspend fun kjørMedDrenering(gruppe: TaskGruppe): Boolean {
-        var kjøring = kjørTasks(gruppe)
-        val ingenArbeid = kjøring.ingenArbeid
+    private suspend fun kjørMedDrenering(gruppe: TaskGruppe): GruppeKjøring {
+        val førsteKjøring = kjørTasks(gruppe)
+        var kjøring = førsteKjøring
         if (!kjøring.feilet) {
             målinger.registrerVellykketKjøring(gruppe.navn)
         }
@@ -149,7 +157,7 @@ class GruppertTaskExecutor private constructor(
                 målinger.registrerVellykketKjøring(gruppe.navn)
             }
         }
-        return ingenArbeid
+        return førsteKjøring
     }
 
     /**
@@ -158,19 +166,23 @@ class GruppertTaskExecutor private constructor(
      * @param merArbeid Om minst én task meldte [TaskResultat.MerArbeid].
      * @param ingenArbeid Om samtlige tasks meldte [TaskResultat.IngenArbeid].
      * @param feilet Om minst én task kastet eller meldte [TaskResultat.Feilet].
+     * @param varighet Hvor lang tid alle taskene i gruppen brukte til sammen.
      */
-    private data class GruppeKjøring(val merArbeid: Boolean, val ingenArbeid: Boolean, val feilet: Boolean)
+    private data class GruppeKjøring(val merArbeid: Boolean, val ingenArbeid: Boolean, val feilet: Boolean, val varighet: Duration)
 
     /**
      * Kjører taskene i gruppen serielt og returnerer utfallet som [GruppeKjøring].
      * Task-kjøringen er [NonCancellable] slik at en pågående syklus alltid kjøres ferdig ved shutdown.
      * En task som feiler (kaster eller melder [TaskResultat.Feilet]) regnes ikke som [TaskResultat.IngenArbeid], slik at vi aldri melder «ingen arbeid» for en runde med feil.
+     * Varigheten logges innenfor correlationId-en, slik at loggen kan kobles til taskenes egne logglinjer.
      */
     private suspend fun kjørTasks(gruppe: TaskGruppe): GruppeKjøring = withContext(NonCancellable) {
         var merArbeid = false
         var ingenArbeid = true
         var feilet = false
+        var varighet = Duration.ZERO
         withCorrelationIdSuspend(mdcCallIdKey) { correlationId ->
+            val start = TimeSource.Monotonic.markNow()
             gruppe.tasks.forEach { task ->
                 // Vanlig try/catch, ikke Either.catch: Arrow 2.x kaster CancellationException videre, og dermed også TimeoutCancellationException fra withTimeout i en task.
                 // Kjøringen er NonCancellable, så en CancellationException her kommer fra tasken selv (typisk timeout) og skal bare feile denne tasken, ikke avslutte løkka.
@@ -197,8 +209,23 @@ class GruppertTaskExecutor private constructor(
                     log.error(throwable) { "Feil ved kjøring av task i gruppe '${gruppe.navn}'. correlationId: $correlationId" }
                 }
             }
+            varighet = start.elapsedNow()
+            loggVarighet(gruppe, varighet, ingenArbeid)
         }
-        GruppeKjøring(merArbeid = merArbeid, ingenArbeid = ingenArbeid, feilet = feilet)
+        GruppeKjøring(merArbeid = merArbeid, ingenArbeid = ingenArbeid, feilet = feilet, varighet = varighet)
+    }
+
+    /**
+     * Kjøringer uten arbeid debug-logges ikke her, men samlet per runde av kalleren (punkt 6 i klassedokumentasjonen).
+     */
+    private fun loggVarighet(gruppe: TaskGruppe, varighet: Duration, ingenArbeid: Boolean) {
+        if (varighet > loggFeilVedVarighetOver) {
+            log.error {
+                "Jobben '${gruppe.navn}' brukte ${varighet.inWholeMilliseconds} ms, som er mer enn grensen på $loggFeilVedVarighetOver."
+            }
+        } else if (!ingenArbeid && enableDebuggingLogging) {
+            log.debug { "Jobben '${gruppe.navn}' brukte ${varighet.inWholeMilliseconds} ms." }
+        }
     }
 
     companion object {
@@ -212,6 +239,16 @@ class GruppertTaskExecutor private constructor(
          */
         val STANDARD_INITIAL_DELAY: Duration = 1.minutes
 
+        /**
+         * Standardgrense for når en kjøring av en [TaskGruppe] er så treg at den logges som feil.
+         */
+        val STANDARD_LOGG_FEIL_VED_VARIGHET_OVER: Duration = 10.seconds
+
+        /**
+         * @param enableDebuggingLogging Om executoren skal logge på debug-nivå, blant annet hvor lang tid hver jobb brukte.
+         * @param loggFeilVedVarighetOver Bruker en kjøring av en gruppe mer enn dette, logges det som feil.
+         *   Default [STANDARD_LOGG_FEIL_VED_VARIGHET_OVER].
+         */
         fun startJob(
             runCheckFactory: RunCheckFactory,
             grupper: NonEmptyList<TaskGruppe>,
@@ -221,8 +258,10 @@ class GruppertTaskExecutor private constructor(
             meterRegistry: MeterRegistry,
             logger: KLogger = KotlinLogging.logger { },
             enableDebuggingLogging: Boolean = true,
+            loggFeilVedVarighetOver: Duration = STANDARD_LOGG_FEIL_VED_VARIGHET_OVER,
         ): GruppertTaskExecutor {
             require(grupper.map { it.navn }.toSet().size == grupper.size) { "Gruppenavn må være unike." }
+            require(loggFeilVedVarighetOver.isPositive()) { "loggFeilVedVarighetOver må være større enn 0." }
             grupper.forEach { gruppe ->
                 require(gruppe.intervall.isPositive()) { "Intervall for gruppe '${gruppe.navn}' må være større enn 0." }
                 require(!gruppe.initialDelay.isNegative()) { "initialDelay for gruppe '${gruppe.navn}' kan ikke være negativ." }
@@ -243,6 +282,7 @@ class GruppertTaskExecutor private constructor(
                 clock = clock,
                 meterRegistry = meterRegistry,
                 enableDebuggingLogging = enableDebuggingLogging,
+                loggFeilVedVarighetOver = loggFeilVedVarighetOver,
             ).also { it.start() }
         }
     }

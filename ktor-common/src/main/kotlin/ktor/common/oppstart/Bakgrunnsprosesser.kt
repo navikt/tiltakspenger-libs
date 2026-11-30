@@ -14,6 +14,7 @@ import no.nav.tiltakspenger.libs.jobber.LeaderPodLookupFeil
 import no.nav.tiltakspenger.libs.jobber.RunCheckFactory
 import no.nav.tiltakspenger.libs.jobber.TaskGruppe
 import java.time.Clock
+import kotlin.time.Duration
 
 /**
  * Beskriver en Kafka-consumer som det felles oppstartsmønsteret skal starte ved [ServerReady][io.ktor.server.application.ServerReady] og stoppe rent ved shutdown.
@@ -76,6 +77,7 @@ internal object LokalAlltidLeder : LeaderPodLookup {
  * @param mdcCallIdKey MDC-nøkkel for correlation id (samme som `callIdMdc(...)` i konsumentens Ktor-oppsett).
  * @param clock Klokka som schedulereren måler intervaller mot; leveres av konsumenten (settes ikke som default her).
  * @param meterRegistry Registeret som mottar målinger fra de skedulerte jobbene; leveres av konsumenten (settes ikke som default her).
+ * @param loggFeilVedVarighetOver Bruker en kjøring av en gruppe mer enn dette, logges det som feil.
  */
 fun stoppbarSkedulerteJobber(
     log: KLogger,
@@ -85,6 +87,7 @@ fun stoppbarSkedulerteJobber(
     clock: Clock,
     meterRegistry: MeterRegistry,
     navn: String = "skedulerte jobber",
+    loggFeilVedVarighetOver: Duration = GruppertTaskExecutor.STANDARD_LOGG_FEIL_VED_VARIGHET_OVER,
 ): StoppbarBakgrunnsprosess {
     log.info { "Starter $navn (${grupper.size} gruppe(r))" }
     val taskExecutor = GruppertTaskExecutor.startJob(
@@ -94,6 +97,7 @@ fun stoppbarSkedulerteJobber(
         clock = clock,
         meterRegistry = meterRegistry,
         logger = log,
+        loggFeilVedVarighetOver = loggFeilVedVarighetOver,
     )
     log.info { "$navn startet: ${taskExecutor.jobName}" }
     return StoppbarBakgrunnsprosess(navn = "$navn (${taskExecutor.jobName})") { taskExecutor.stop() }
@@ -130,6 +134,7 @@ internal fun bakgrunnsprosessSteg(
                     grupper = grupper,
                     clock = jobber.clock,
                     meterRegistry = jobber.meterRegistry,
+                    loggFeilVedVarighetOver = jobber.loggFeilVedVarighetOver,
                 )
             }
         }

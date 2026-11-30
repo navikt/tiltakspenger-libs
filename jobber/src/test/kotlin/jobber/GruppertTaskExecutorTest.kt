@@ -12,6 +12,7 @@ import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldHaveAtLeastSize
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.shouldBe
@@ -25,6 +26,7 @@ import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -52,9 +54,11 @@ internal class GruppertTaskExecutorTest {
     /** Trådsikker logback-appender som samler opp loggmeldingene fra executoren. */
     private class LoggFanger : AppenderBase<ILoggingEvent>() {
         val meldinger = ConcurrentLinkedQueue<String>()
+        val feilmeldinger = ConcurrentLinkedQueue<String>()
 
         override fun append(hendelse: ILoggingEvent) {
             meldinger.add(hendelse.formattedMessage)
+            if (hendelse.level == Level.ERROR) feilmeldinger.add(hendelse.formattedMessage)
         }
     }
 
@@ -437,7 +441,7 @@ internal class GruppertTaskExecutorTest {
         // Vent i sanntid til en runde uten arbeid er logget; at begge gruppenavnene står i samme linje beviser at gruppene holder seg i samme runde.
         runBlocking {
             eventually(10.seconds) {
-                fanger.meldinger.any { it == "Ingen av jobbene hadde arbeid i denne runden: A, B" } shouldBe true
+                fanger.meldinger.any { it.matches(Regex("""Ingen av jobbene hadde arbeid i denne runden: A \(\d+ ms\), B \(\d+ ms\)""")) } shouldBe true
             }
         }
         executor.stop()
@@ -547,10 +551,67 @@ internal class GruppertTaskExecutorTest {
         // Vent i sanntid til en runde uten arbeid er logget for den parallelle gruppen.
         runBlocking {
             eventually(10.seconds) {
-                fanger.meldinger.any { it == "Jobben 'p' hadde ikke arbeid i denne runden." } shouldBe true
+                fanger.meldinger.any { it.matches(Regex("""Jobben 'p' hadde ikke arbeid i denne runden \(brukte \d+ ms\)\.""")) } shouldBe true
             }
         }
         executor.stop()
+    }
+
+    @Test
+    fun `gruppe med arbeid logger hvor lang tid kjøringen brukte`() {
+        val (logger, fanger) = loggerMedFanger("varighet-debug-test")
+        val executor = GruppertTaskExecutor.startJob(
+            runCheckFactory = alltidLeder(),
+            mdcCallIdKey = "test",
+            clock = clock,
+            meterRegistry = nyttMeterRegistry(),
+            logger = logger,
+            grupper = nonEmptyListOf(
+                TaskGruppe(navn = "medArbeid", intervall = 20.milliseconds, tasks = nonEmptyListOf(ferdig), initialDelay = 5.milliseconds),
+            ),
+        )
+        runBlocking {
+            eventually(10.seconds) {
+                fanger.meldinger.any { it.matches(Regex("""Jobben 'medArbeid' brukte \d+ ms\.""")) } shouldBe true
+            }
+        }
+        executor.stop()
+
+        fanger.feilmeldinger shouldHaveSize 0
+    }
+
+    @Test
+    fun `kjøring som bruker mer enn loggFeilVedVarighetOver logges som feil, også når den ikke hadde arbeid`() {
+        val (logger, fanger) = loggerMedFanger("varighet-feil-test")
+        val treg: suspend (CorrelationId) -> TaskResultat = { _ ->
+            delay(50.milliseconds)
+            TaskResultat.IngenArbeid
+        }
+        val executor = GruppertTaskExecutor.startJob(
+            runCheckFactory = alltidLeder(),
+            mdcCallIdKey = "test",
+            clock = clock,
+            meterRegistry = nyttMeterRegistry(),
+            logger = logger,
+            enableDebuggingLogging = false,
+            loggFeilVedVarighetOver = 20.milliseconds,
+            grupper = nonEmptyListOf(
+                TaskGruppe(navn = "treg", intervall = 20.milliseconds, tasks = nonEmptyListOf(treg), initialDelay = 5.milliseconds),
+            ),
+        )
+        runBlocking {
+            eventually(10.seconds) {
+                fanger.feilmeldinger.any {
+                    it.matches(Regex("""Jobben 'treg' brukte \d+ ms, som er mer enn grensen på 20ms\."""))
+                } shouldBe true
+            }
+        }
+        executor.stop()
+    }
+
+    @Test
+    fun `STANDARD_LOGG_FEIL_VED_VARIGHET_OVER er 10 sekunder`() {
+        GruppertTaskExecutor.STANDARD_LOGG_FEIL_VED_VARIGHET_OVER shouldBe 10.seconds
     }
 
     @Test
@@ -597,6 +658,16 @@ internal class GruppertTaskExecutorTest {
                 mdcCallIdKey = "test",
                 clock = clock,
                 meterRegistry = nyttMeterRegistry(),
+            )
+        }
+        shouldThrow<IllegalArgumentException> {
+            GruppertTaskExecutor.startJob(
+                alltidLeder(),
+                grupper = nonEmptyListOf(TaskGruppe("a", 10.milliseconds, nonEmptyListOf(ferdig))),
+                mdcCallIdKey = "test",
+                clock = clock,
+                meterRegistry = nyttMeterRegistry(),
+                loggFeilVedVarighetOver = Duration.ZERO,
             )
         }
     }

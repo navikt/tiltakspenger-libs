@@ -31,7 +31,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 class ManagedKafkaConsumerTest {
-    private val topic = "test.topic"
+
+    /**
+     * Hver test får eget topic og egen consumer-gruppe.
+     * Deler testene dem, kan en test arve ukommitterte meldinger fra en annen, og da avhenger utfallet av rekkefølge og timing.
+     */
+    private fun nyttTopic() = "test.topic-${UUID.randomUUID()}"
     private val clock = Clock.systemUTC()
     private fun nyttMeterRegistry() = SimpleMeterRegistry()
 
@@ -40,14 +45,14 @@ class ManagedKafkaConsumerTest {
     private val testBaseBackoffDelayMillis = 1L
     private val testInitialBackoffDelayMillis = 1L
 
-    private val stringConsumerConfig = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
+    private fun stringConsumerConfig() = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
         .consumerConfig(
             keyDeserializer = StringDeserializer(),
             valueDeserializer = StringDeserializer(),
             groupId = "test-consumer-${UUID.randomUUID()}",
         )
 
-    private val intConsumerConfig = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
+    private fun intConsumerConfig() = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
         .consumerConfig(
             keyDeserializer = IntegerDeserializer(),
             valueDeserializer = IntegerDeserializer(),
@@ -56,6 +61,7 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer record med String, String`() {
+        val topic = nyttTopic()
         val key = "key"
         val value = "value"
         val cache = mutableMapOf<String, String>()
@@ -63,7 +69,7 @@ class ManagedKafkaConsumerTest {
 
         val consumer = ManagedKafkaConsumer(
             topic = topic,
-            config = stringConsumerConfig,
+            config = stringConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -77,7 +83,7 @@ class ManagedKafkaConsumerTest {
 
         try {
             runBlocking {
-                eventually {
+                eventually(EVENTUALLY_GRENSE) {
                     cache[key] shouldBe value
                 }
             }
@@ -88,13 +94,14 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - consumeRecord får med headerne`() {
+        val topic = nyttTopic()
         val key = "header-key"
         val cache = mutableMapOf<String, String>()
         produceStringString(ProducerRecord(topic, null, key, "value", listOf(RecordHeader("fagsystem", "TILTAKSPENGER".toByteArray()))))
 
         val consumer = ManagedKafkaConsumer<String, String>(
             topic = topic,
-            config = stringConsumerConfig,
+            config = stringConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -107,7 +114,7 @@ class ManagedKafkaConsumerTest {
 
         try {
             runBlocking {
-                eventually {
+                eventually(EVENTUALLY_GRENSE) {
                     cache[key] shouldBe "TILTAKSPENGER"
                 }
             }
@@ -147,7 +154,7 @@ class ManagedKafkaConsumerTest {
 
         try {
             runBlocking {
-                eventually {
+                eventually(EVENTUALLY_GRENSE) {
                     cache[key] shouldBe value
                 }
             }
@@ -158,6 +165,7 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - prøver å konsumere melding på nytt hvis noe feiler`() {
+        val topic = nyttTopic()
         val key = "key"
         val value = "value"
         var antallGangerKallt = 0
@@ -166,7 +174,7 @@ class ManagedKafkaConsumerTest {
 
         val consumer = ManagedKafkaConsumer<String, String>(
             topic = topic,
-            config = stringConsumerConfig,
+            config = stringConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -181,7 +189,7 @@ class ManagedKafkaConsumerTest {
 
         try {
             runBlocking {
-                eventually {
+                eventually(EVENTUALLY_GRENSE) {
                     (antallGangerKallt >= 2) shouldBe true
                     consumer.status.retries shouldBe antallGangerKallt
                 }
@@ -204,7 +212,7 @@ class ManagedKafkaConsumerTest {
         val failures = mutableListOf(7, 22, 22)
         val consumer = ManagedKafkaConsumer<Int, Int>(
             topic = intTopic.name(),
-            config = intConsumerConfig,
+            config = intConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -255,7 +263,7 @@ class ManagedKafkaConsumerTest {
         val failures = mutableListOf(7)
         val consumer = ManagedKafkaConsumer<Int, Int>(
             topic = intTopic.name(),
-            config = intConsumerConfig,
+            config = intConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -305,7 +313,7 @@ class ManagedKafkaConsumerTest {
         val consumed = mutableListOf<Int>()
         val pollBatchSizes = mutableListOf<Int>()
 
-        val configWithHigherMaxPoll = intConsumerConfig + mapOf(
+        val configWithHigherMaxPoll = intConsumerConfig() + mapOf(
             ConsumerConfig.MAX_POLL_RECORDS_CONFIG to maxPollRecords,
         )
 
@@ -348,9 +356,10 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - run er idempotent`() {
+        val topic = nyttTopic()
         val consumer = ManagedKafkaConsumer(
             topic = topic,
-            config = stringConsumerConfig,
+            config = stringConsumerConfig(),
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -403,7 +412,7 @@ class ManagedKafkaConsumerTest {
         consumer.run()
 
         runBlocking {
-            eventually {
+            eventually(EVENTUALLY_GRENSE) {
                 processingStarted shouldBe true
             }
         }
@@ -440,7 +449,7 @@ class ManagedKafkaConsumerTest {
             delay(500)
         }
         førsteConsumer.run()
-        runBlocking { eventually { behandlingStartet.get() shouldBe true } }
+        runBlocking { eventually(EVENTUALLY_GRENSE) { behandlingStartet.get() shouldBe true } }
 
         // stop() kalles midt i behandlingen; recorden skal likevel committes.
         førsteConsumer.stop()
@@ -507,3 +516,6 @@ private fun produceUUIDByteArray(record: ProducerRecord<UUID, ByteArray>): Recor
         return producer.send(record).get()
     }
 }
+
+/** Uten eksplisitt grense venter kotest sin `eventually` uendelig lenge, og da henger bygget i stedet for å feile. */
+private val EVENTUALLY_GRENSE = 30.seconds

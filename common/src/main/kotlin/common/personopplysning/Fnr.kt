@@ -22,7 +22,7 @@ data class Fnr private constructor(
         private val FNR_PATTERN = Regex("[0-9]{11}")
 
         private fun validate(fnr: String) {
-            if (!fnr.matches(FNR_PATTERN)) throw UgyldigFnrException(fnr)
+            if (!fnr.matches(FNR_PATTERN)) throw UgyldigFnrException()
         }
 
         /**
@@ -48,6 +48,4 @@ data class Fnr private constructor(
     }
 }
 
-data class UgyldigFnrException(@Suppress("unused") val unparsed: String) : RuntimeException("Ugyldig fnr.") {
-    override fun toString(): String = "***********"
-}
+class UgyldigFnrException : RuntimeException("Ugyldig fnr.")

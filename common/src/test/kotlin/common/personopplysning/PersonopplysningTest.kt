@@ -1,6 +1,8 @@
 package no.nav.tiltakspenger.libs.common.personopplysning
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowWithMessage
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import no.nav.tiltakspenger.libs.common.FnrGenerator
@@ -26,6 +28,23 @@ internal class PersonopplysningTest {
 
         Tilknytning(Virksomhetsnavn("Arrangør AS avd Strandveien")).toString() shouldBe "Tilknytning(virksomhet=*****)"
         Tilknytning(null).toString() shouldBe "Tilknytning(virksomhet=null)"
+    }
+
+    @Test
+    fun `ugyldig fnr holdes ikke i unntaket`() {
+        val ugyldig = "1234567890X"
+
+        val unntak = shouldThrow<UgyldigFnrException> { Fnr.fromString(ugyldig) }
+
+        generateSequence<Class<*>>(unntak.javaClass) { it.superclass }
+            .takeWhile { it != RuntimeException::class.java }
+            .flatMap { it.declaredFields.asSequence() }
+            .filter { it.type == String::class.java }
+            .map {
+                it.trySetAccessible()
+                it.get(unntak)
+            }
+            .toList() shouldNotContain ugyldig
     }
 
     @Test

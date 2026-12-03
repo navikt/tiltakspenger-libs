@@ -29,6 +29,13 @@ internal class PeriodeTilstøterTest {
     }
 
     @Test
+    fun `periode som slutter på LocalDate MAX tilstøter ikke og kaster ikke`() {
+        val periode1 = Periode(LocalDate.of(2021, 1, 1), LocalDate.MAX)
+        val periode2 = Periode(LocalDate.of(2021, 1, 1), LocalDate.of(2021, 1, 10))
+        periode1.tilstøter(periode2).shouldBeFalse()
+    }
+
+    @Test
     fun `fraOgMed samtidig som tilOgMed tilstøter ikke`() {
         val periode1 = Periode(LocalDate.of(2021, 1, 1), LocalDate.of(2021, 1, 10))
         val periode2 = Periode(LocalDate.of(2021, 1, 10), LocalDate.of(2021, 1, 20))

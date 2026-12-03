@@ -9,12 +9,15 @@ data class Saksnummer(
 ) {
     constructor(dato: LocalDate, løpenr: Int) : this(genererSaksnummerPrefiks(dato) + løpenr)
 
+    init {
+        require(verdi.length >= 12) { "Saksnummer må være 12 tegn eller lengre" }
+    }
+
     val prefiks: String = verdi.substring(0, 8)
     val løpenr: String = verdi.substring(8)
     val dato: LocalDate = LocalDate.parse(prefiks, DateTimeFormatter.ofPattern("yyyyMMdd"))
 
     init {
-        require(verdi.length >= 12) { "Saksnummer må være 12 tegn eller lengre" }
         require(løpenr.toInt() > 0) { "Løpenummer må være lik eller større enn 1001" }
     }
 

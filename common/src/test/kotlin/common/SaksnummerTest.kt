@@ -74,8 +74,8 @@ internal class SaksnummerTest {
     }
 
     @Test
-    fun `feiler før require dersom verdi er kortere enn prefikset`() {
-        shouldThrow<IndexOutOfBoundsException> {
+    fun `feiler med valideringsmelding dersom verdi er kortere enn prefikset`() {
+        shouldThrowWithMessage<IllegalArgumentException>("Saksnummer må være 12 tegn eller lengre") {
             Saksnummer("2021010")
         }
     }

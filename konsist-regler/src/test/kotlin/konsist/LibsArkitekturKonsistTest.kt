@@ -26,6 +26,11 @@ internal class LibsArkitekturKonsistTest {
     }
 
     @Test
+    fun `ingen importer brukes bare i KDoc`() {
+        IngenImportKunForKDoc.assert(Konsist.scopeFromProject())
+    }
+
+    @Test
     fun `all testkode bruker JUnit 5, ikke JUnit 4`() {
         IngenJUnit4.assert(Konsist.scopeFromTest())
     }

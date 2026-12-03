@@ -1,6 +1,8 @@
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
+    // TexasClientFake publiseres som testFixtures-variant slik at appene deler én fake i stedet for hver sin.
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -15,6 +17,12 @@ dependencies {
     implementation(project(":json"))
     implementation(project(":ktor-common"))
 
+    // TexasClientFake leser claimene i et JWT med felles objectMapper.
+    testFixturesImplementation(project(":json"))
+    // AccessToken og Fnr står i signaturene til faken.
+    testFixturesApi(project(":common"))
+
+    testImplementation(testFixtures(project(":texas")))
     testImplementation(project(":test-common"))
     testImplementation(project(":ktor-test-common"))
     testImplementation(project(":auth-test-core"))

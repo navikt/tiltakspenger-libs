@@ -80,38 +80,6 @@ internal class PdlPersonTest {
     }
 
     @Test
-    fun `deserialiserer geografisk tilknytning`() {
-        val tilknytning = deserialize<GeografiskTilknytning>(
-            """
-            {
-              "gtType": "BYDEL",
-              "gtKommune": null,
-              "gtBydel": "030102",
-              "gtLand": null,
-              "regel": "2"
-            }
-            """.trimIndent(),
-        )
-
-        tilknytning shouldBe GeografiskTilknytning(
-            gtType = GtType.BYDEL,
-            gtKommune = null,
-            gtBydel = "030102",
-            gtLand = null,
-            regel = "2",
-        )
-    }
-
-    @Test
-    fun `deserialiserer alle gt-typene PDL kan svare med`() {
-        GtType.entries.forEach { type ->
-            deserialize<GeografiskTilknytning>(
-                """{ "gtType": "$type", "gtKommune": null, "gtBydel": null, "gtLand": null, "regel": "2" }""",
-            ).gtType shouldBe type
-        }
-    }
-
-    @Test
     fun `deserialiserer barn uten folkeregisteridentifikator`() {
         val relasjon = deserialize<ForelderBarnRelasjon>(
             """

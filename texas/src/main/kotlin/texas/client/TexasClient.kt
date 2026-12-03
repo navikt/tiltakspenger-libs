@@ -13,13 +13,10 @@ interface TexasClient {
     /**
      * @param audienceTarget Target-appen tokenet skal utstedes for.
      * For Azure AD kan verdien oppgis både som nais-kortformen `cluster:namespace:app` og ferdig utskrevet `api://cluster.namespace.app/.default` — implementasjonen normaliserer selv, se [normaliserAzureTarget].
-     * @param rewriteAudienceTarget Utgått og uten effekt; parameteret fjernes når ingen kallsteder oppgir det lenger.
-     * Formen på target utledes nå av verdien selv, i stedet for av et flagg som måtte holdes i sync med nais-manifestet.
      */
     suspend fun getSystemToken(
         audienceTarget: String,
         identityProvider: IdentityProvider,
-        rewriteAudienceTarget: Boolean = true,
         skipCache: Boolean = false,
     ): AccessToken
 

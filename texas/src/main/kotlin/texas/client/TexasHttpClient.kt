@@ -33,7 +33,6 @@ import kotlin.time.Duration.Companion.seconds
  * ## Target-format
  * Target normaliseres for Azure AD av [normaliserAzureTarget], slik at kallstedet kan oppgi scope på den stilen appen allerede konfigurerer det i — `cluster:namespace:app` eller ferdig utskrevet `api://cluster.namespace.app/.default`.
  * TokenX, Maskinporten og ID-porten får target uendret; kun Entra ID krever application ID URI-formen.
- * Parameteret `rewriteAudienceTarget` er derfor overflødig og ignoreres — se [TexasClient.getSystemToken].
  *
  * ## Caching og `skip_cache` (skipCache)
  * Texas cacher tokens: endepunktet returnerer alltid et cachet token hvis det finnes, og aldri et utløpt token.
@@ -86,7 +85,6 @@ class TexasHttpClient(
     override suspend fun getSystemToken(
         audienceTarget: String,
         identityProvider: IdentityProvider,
-        rewriteAudienceTarget: Boolean,
         skipCache: Boolean,
     ): AccessToken {
         val texasTokenRequest = TexasTokenRequest(

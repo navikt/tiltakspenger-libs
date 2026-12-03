@@ -3,6 +3,7 @@ package no.nav.tiltakspenger.libs.konsist
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
@@ -72,6 +73,18 @@ internal class IngenHardkodedeFnrTest {
             "src/main/resources/person.json:1: ***********",
             "src/test/data/person.custom:1: ***********",
         )
+    }
+
+    @Test
+    fun `hopper over filer git ignorerer`(@TempDir rot: Path) {
+        val fnr = listOf("070706", "76243").joinToString("")
+        ProcessBuilder("git", "init", "-q").directory(rot.toFile()).start().waitFor() shouldBe 0
+        rot.resolve(".gitignore").skriv("/scripts/.lokale-testbrukere.json\nlokalt/\n")
+        rot.resolve("scripts/.lokale-testbrukere.json").skriv(fnr)
+        rot.resolve("modul/lokalt/notat.md").skriv(fnr)
+        rot.resolve("scripts/testbrukere.json").skriv(fnr)
+
+        IngenHardkodedeFnr.brudd(rot) shouldContainExactly listOf("scripts/testbrukere.json:1: ***********")
     }
 
     private fun Path.skriv(innhold: String) {

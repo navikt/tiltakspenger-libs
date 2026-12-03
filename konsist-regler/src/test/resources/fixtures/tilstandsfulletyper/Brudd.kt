@@ -39,3 +39,5 @@ class MedKommentar(
         sak: SakService, // forklaring
     ) -> Unit,
 )
+
+fun ((SakService) -> Unit).kjør() = Unit

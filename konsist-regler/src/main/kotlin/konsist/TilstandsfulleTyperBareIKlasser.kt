@@ -12,7 +12,7 @@ import com.lemonappdev.konsist.api.declaration.type.KoTypeDeclaration
  * Regelen flagger:
  * - parametre og receiver av tilstandsfull type på frie funksjoner (toppnivå, lokale og i `object` og `companion object`),
  * - konstruktørparametre av tilstandsfull type i `data class` og `value class`,
- * - funksjonstyper som tar en tilstandsfull type, i parametre, properties, returtyper og typealiaser.
+ * - funksjonstyper som tar en tilstandsfull type, i parametre, receivere, properties, returtyper og typealiaser.
  *
  * Typeargumenter teller med, så `List<SakRepo>` og `Pair<() -> Unit, SakRepo>` er tilstandsfulle, mens nøstede typer som `SakService.Feil` ikke er det.
  * Typene tolkes som et tre, så en funksjonstype flagges bare når en av inndataene er tilstandsfull, også inne i en annen funksjonstype som `((SakService) -> Unit) -> Unit`.
@@ -74,6 +74,8 @@ object TilstandsfulleTyperBareIKlasser {
                     .map { "${it.location}: funksjonstypen til `${it.name}` tar en tilstandsfull type: `${it.type.text}`" } +
                     file.properties(includeNested = true).filter { it.type?.text?.erFunksjonstypeMedTilstand() == true }
                         .map { "${it.location}: funksjonstypen til `${it.name}` tar en tilstandsfull type: `${it.type?.text}`" } +
+                    file.functions(includeNested = true, includeLocal = true).filter { it.receiverType?.text?.erFunksjonstypeMedTilstand() == true }
+                        .map { "${it.location}: receiveren til `${it.name}` tar en tilstandsfull type: `${it.receiverType?.text}`" } +
                     file.functions(includeNested = true, includeLocal = true).filter { it.returnType?.text?.erFunksjonstypeMedTilstand() == true }
                         .map { "${it.location}: returtypen til `${it.name}` tar en tilstandsfull type: `${it.returnType?.text}`" } +
                     file.typeAliases.filter { it.type.text.erFunksjonstypeMedTilstand() }

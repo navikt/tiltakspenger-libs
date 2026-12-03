@@ -10,17 +10,18 @@ import com.lemonappdev.konsist.api.container.KoScope
  * Regelen flagger en import når navnet (eller aliaset) står i en kommentar, men ikke i koden.
  * ktlint fanger importer som ikke nevnes noe sted.
  * Importer av operatorer som `getValue` og `plus` flagges aldri, fordi de kan brukes implisitt uten at navnet står i koden.
- * En kommentar bak importen, for eksempel `import a.B // forklaring`, hindrer ikke sjekken.
+ * Importene leses fra koden etter at kommentarene er skilt ut, så `import a.B // forklaring` sjekkes, mens en utkommentert import ignoreres.
  * Navnet matches også etter punktum, så extensions som `5.seconds` teller som bruk.
- * Innhold i strenger teller som bruk, slik at `"$navn"` og `"${Navn.verdi}"` ikke gir falske brudd.
+ * Innhold i strenger teller som bruk, slik at `"$navn"` og `"${Navn.verdi}"` ikke gir falske brudd, også når malen inneholder en nøstet streng.
  * Kommentarer skilles fra kode tegn for tegn, ikke linje for linje, så en linje som starter med spread-operatoren `*` er kode.
  */
 object IngenImportKunForKDoc {
 
     fun brudd(scope: KoScope): List<String> {
         return scope.kildefiler().flatMap { file ->
-            val importer = file.text.lines().mapNotNull { linje -> importRegex.matchEntire(linje.substringBefore("//").trim()) }
-            val (kode, kommentarer) = file.text.utenImportlinjer().delIKodeOgKommentarer()
+            val (kodeMedImporter, kommentarer) = file.text.delIKodeOgKommentarer()
+            val importer = kodeMedImporter.lines().mapNotNull { linje -> importRegex.matchEntire(linje.trim()) }
+            val kode = kodeMedImporter.utenImportlinjer()
             importer
                 .filterNot { import -> import.groupValues[1].endsWith(".*") }
                 .filter { import ->
@@ -65,7 +66,6 @@ object IngenImportKunForKDoc {
             val slutt = when {
                 startsWith("//", i) -> indexOf('\n', i).let { if (it == -1) length else it }
                 startsWith("/*", i) -> sluttPåBlokkommentar(i)
-                startsWith("\"\"\"", i) -> indexOf("\"\"\"", i + 3).let { if (it == -1) length else it + 3 }
                 this[i] == '"' || this[i] == '\'' -> sluttPåLiteral(i)
                 else -> i + 1
             }
@@ -96,12 +96,44 @@ object IngenImportKunForKDoc {
         return i
     }
 
+    /** Finner slutten på en streng, rå streng eller tegnliteral som starter på [start], og hopper over maler som `${"a".b()}`. */
     private fun String.sluttPåLiteral(start: Int): Int {
-        val avslutter = this[start]
-        var i = start + 1
-        while (i < length && this[i] != avslutter && this[i] != '\n') {
-            i += if (this[i] == '\\') 2 else 1
+        val råStreng = startsWith("\"\"\"", start)
+        val tegn = this[start] == '\''
+        var i = start + if (råStreng) 3 else 1
+        while (i < length) {
+            i = when {
+                råStreng && startsWith("\"\"\"", i) -> return i + 3
+                !råStreng && (this[i] == this[start] || this[i] == '\n') -> return i + 1
+                !råStreng && this[i] == '\\' -> i + 2
+                !tegn && startsWith("\${", i) -> sluttPåMal(i + 2)
+                else -> i + 1
+            }
         }
-        return minOf(i + 1, length)
+        return length
+    }
+
+    private fun String.sluttPåMal(start: Int): Int {
+        var dybde = 1
+        var i = start
+        while (i < length) {
+            when (this[i]) {
+                '"', '\'' -> i = sluttPåLiteral(i)
+
+                '{' -> {
+                    dybde++
+                    i++
+                }
+
+                '}' -> {
+                    dybde--
+                    i++
+                    if (dybde == 0) return i
+                }
+
+                else -> i++
+            }
+        }
+        return length
     }
 }

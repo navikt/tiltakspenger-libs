@@ -17,6 +17,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.Saksbehandlerrolle
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
+import no.nav.tiltakspenger.libs.ktor.common.ErrorJson
+import no.nav.tiltakspenger.libs.ktor.common.respondError
 import no.nav.tiltakspenger.libs.ktor.test.common.ForventetRespons
 import no.nav.tiltakspenger.libs.ktor.test.common.defaultRequest
 import no.nav.tiltakspenger.libs.ktor.test.common.defaultRequestWithAssertions
@@ -30,7 +32,7 @@ private val alleAdRoller = listOf(
 )
 
 /**
- * Dekker feilveiene i `call.fnr()`, `call.saksbehandler()` og `call.systembruker()`.
+ * Dekker feilveiene i `call.fnr()`, `call.saksbehandler()`, `call.saksbehandlerEllerAvvisning()` og `call.systembruker()`.
  * Suksessveiene dekkes av [TexasAuthenticationProviderTest], som kjører samme rutene gjennom hele auth-providern.
  */
 internal class ApplicationCallHelpersTest {
@@ -98,6 +100,12 @@ internal class ApplicationCallHelpersTest {
                         get("/saksbehandler") {
                             call.saksbehandler(alleAdRoller) ?: return@get
                             call.respond(HttpStatusCode.OK)
+                        }
+                        get("/saksbehandler-eller-avvisning") {
+                            call.saksbehandlerEllerAvvisning(alleAdRoller).fold(
+                                ifLeft = { (status, errorJson) -> call.respondError(status, errorJson) },
+                                ifRight = { call.respond(HttpStatusCode.OK, it.navIdent) },
+                            )
                         }
                         get("/systembruker") {
                             call.systembruker(testSystembrukerMapper) ?: return@get
@@ -176,6 +184,61 @@ internal class ApplicationCallHelpersTest {
                 forventet = ForventetRespons.json(403, """{"melding":"Tokenet mangler claim: NAVident","kode":"ugyldig_token"}"""),
             )
         }
+    }
+
+    @Test
+    fun `saksbehandlerEllerAvvisning - gyldig saksbehandler gir Right`() = medKontekst {
+        introspeksjonGir(
+            other = mapOf(
+                "azp_name" to "saksbehandling",
+                "azp" to "saksbehandling-id",
+                "NAVident" to "Z12345",
+                "preferred_username" to "Sak.Behandler@nav.no",
+            ),
+            grupper = listOf("1b3a2c4d-d620-4fcf-a29b-a6cdadf29680"),
+        )
+
+        testApplication {
+            texasApp()
+            defaultRequestWithAssertions(
+                method = HttpMethod.GET,
+                uri = "/saksbehandler-eller-avvisning",
+                forventet = ForventetRespons.eksakt(200, "Z12345"),
+            )
+        }
+    }
+
+    @Test
+    fun `saksbehandlerEllerAvvisning - mappingfeil gir samme avvisning som saksbehandler`() = medKontekst {
+        introspeksjonGir(
+            other = mapOf(
+                "azp_name" to "saksbehandling",
+                "azp" to "saksbehandling-id",
+                "idtyp" to "app",
+            ),
+            roller = listOf(TestSystembrukerrolle.HENTE_DATA.name),
+        )
+
+        testApplication {
+            texasApp()
+            defaultRequestWithAssertions(
+                method = HttpMethod.GET,
+                uri = "/saksbehandler-eller-avvisning",
+                forventet = ForventetRespons.json(403, """{"melding":"Brukeren er ikke en saksbehandler","kode":"ikke_saksbehandler"}"""),
+            )
+        }
+    }
+
+    @Test
+    fun `tilAvvisningForSaksbehandler - alle mappingfeil`() {
+        InternalPrincipalMappingfeil.IkkeSaksbehandler.tilAvvisningForSaksbehandler() shouldBe
+            (HttpStatusCode.Forbidden to ErrorJson("Brukeren er ikke en saksbehandler", "ikke_saksbehandler"))
+        InternalPrincipalMappingfeil.IngenRoller.tilAvvisningForSaksbehandler() shouldBe
+            (HttpStatusCode.Forbidden to ErrorJson("Saksbehandler må ha minst en autorisert rolle for å aksessere denne ressursen", "mangler_rolle"))
+        InternalPrincipalMappingfeil.ManglerClaim("NAVident").tilAvvisningForSaksbehandler() shouldBe
+            (HttpStatusCode.Forbidden to ErrorJson("Tokenet mangler claim: NAVident", "ugyldig_token"))
+        InternalPrincipalMappingfeil.IkkeSystembruker.tilAvvisningForSaksbehandler() shouldBe
+            (HttpStatusCode.InternalServerError to ErrorJson("Noe gikk galt ved mapping til saksbehandler", "ukjent_feil"))
     }
 
     @Test
@@ -287,26 +350,19 @@ internal class ApplicationCallHelpersTest {
 
     /**
      * Mappingfeilen som ikke kan oppstå i sin egen retning svarer 500.
-     * Den nås kun ved å kalle oversetteren direkte, siden `toSaksbehandler`/`toSystembruker` aldri returnerer motpartens variant.
+     * Den nås kun ved å kalle oversetteren direkte, siden `toSystembruker` aldri returnerer motpartens variant.
+     * Saksbehandlerretningen dekkes av testen for `tilAvvisningForSaksbehandler`.
      */
     @Test
-    fun `mappingfeil fra motsatt retning gir 500 ukjent_feil`() = medKontekst {
+    fun `systembruker - mappingfeil fra motsatt retning gir 500 ukjent_feil`() = medKontekst {
         testApplication {
             application {
                 routing {
-                    get("/saksbehandler-ukjent-feil") {
-                        call.respondMappingfeilForSaksbehandler(InternalPrincipalMappingfeil.IkkeSystembruker)
-                    }
                     get("/systembruker-ukjent-feil") {
                         call.respondMappingfeilForSystembruker(InternalPrincipalMappingfeil.IkkeSaksbehandler)
                     }
                 }
             }
-            defaultRequestWithAssertions(
-                method = HttpMethod.GET,
-                uri = "/saksbehandler-ukjent-feil",
-                forventet = ForventetRespons.json(500, """{"melding":"Noe gikk galt ved mapping til saksbehandler","kode":"ukjent_feil"}"""),
-            )
             defaultRequestWithAssertions(
                 method = HttpMethod.GET,
                 uri = "/systembruker-ukjent-feil",

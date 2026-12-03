@@ -21,20 +21,16 @@ javaPlatform {
     allowDependencies()
 }
 
-// Publiserte libs-moduler, utledet fra prosjektstrukturen framfor en navneliste.
-// En navneliste ville mistet en ny modul stille; her er alt som er en bladmodul med automatisk.
-// Kun navnene leses, ikke prosjektenes tilstand, så ingen av dem trenger å være evaluert først.
-//
-// TODO jah: Heuristikken «bladmodul = publisert» er riktig i dag, men skjør på to måter.
-// Legger noen en modul ett nivå dypere (f.eks. under `httpklient-infrastruktur`), får forelderen barn, faller ut av BOM-en,
-// og hvert app-repo som skriver koordinaten uten versjon feiler med «no version specified».
-// En bladmodul som ikke publiserer, ville motsatt gitt en constraint mot en koordinat som aldri finnes.
-// Vurder å utlede fra prosjektene som faktisk har `no.nav.tiltakspenger.publisering`, eller legg på en vakt som sammenligner de to settene.
+// Publiserte libs-moduler, utledet fra modulene med publiseringspluginen framfor en navneliste.
+// En navneliste overser nye moduler, og «bladmodul = publisert» mister moduler som får undermoduler.
+// Gradle kjenner ikke pluginene før modulene er evaluert, så plattformen evaluerer de andre modulene først.
 val bibliotekmoduler =
     rootProject.subprojects
-        .filter { modul -> modul.childProjects.isEmpty() }
+        .filterNot { modul -> modul == project }
+        .onEach { modul -> evaluationDependsOn(modul.path) }
+        .filter { modul -> modul.plugins.hasPlugin("no.nav.tiltakspenger.publisering") }
         .map { modul -> modul.name }
-        .filterNot { navn -> navn == project.name || navn == "versjonskatalog" }
+        .filterNot { navn -> navn == "versjonskatalog" }
         .sorted()
 
 dependencies {

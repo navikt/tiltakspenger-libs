@@ -226,26 +226,6 @@ internal class TexasHttpClientTest {
         requestBody["skip_cache"] shouldBe false
     }
 
-    /**
-     * Flagget er utgått og skal ikke lenger kunne velte et kall.
-     * Dette er nøyaktig kombinasjonen som tok ned `tiltakspenger-soknad-api` i produksjon: kortform fra nais-manifestet, med omskrivingen slått av.
-     */
-    @Test
-    fun `getSystemToken normaliserer også når det utgåtte rewrite-flagget er av`() = runTest {
-        val transport = FakeHttpTransport().apply {
-            leggIKøJson(json = """{"access_token": "abc123", "expires_in": 3600}""")
-        }
-
-        texasClient(transport).getSystemToken(
-            audienceTarget = "prod-fss:pdl:pdl-api",
-            identityProvider = IdentityProvider.AZUREAD,
-            rewriteAudienceTarget = false,
-        )
-
-        val requestBody = deserialize<Map<String, Any?>>(transport.mottatteKall.single().bodyTekst)
-        requestBody["target"] shouldBe "api://prod-fss.pdl.pdl-api/.default"
-    }
-
     @Test
     fun `getSystemToken lar eksterne API-er utenfor nais stå urørt`() = runTest {
         val transport = FakeHttpTransport().apply {

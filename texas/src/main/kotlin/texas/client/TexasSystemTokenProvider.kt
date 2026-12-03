@@ -14,19 +14,16 @@ import no.nav.tiltakspenger.libs.texas.IdentityProvider
  * @param audienceTarget Target-appen tokenet skal utstedes for.
  * Begge stilene appene våre konfigurerer scope i fungerer: nais-kortformen `dev-gcp:tpts:tiltakspenger-datadeling` og den ferdig utskrevne `api://dev-gcp.tpts.tiltakspenger-datadeling/.default`.
  * @param identityProvider Identity provideren tokenet skal utstedes av; default Entra ID.
- * @param rewriteAudienceTarget Utgått og uten effekt, se [TexasClient.getSystemToken] — ikke oppgi den i nye kallsteder.
  */
 class TexasSystemTokenProvider(
     private val texasClient: TexasClient,
     private val audienceTarget: String,
     private val identityProvider: IdentityProvider = IdentityProvider.AZUREAD,
-    private val rewriteAudienceTarget: Boolean = true,
 ) : AuthTokenProvider {
     override suspend fun hentToken(skipCache: Boolean): AccessToken =
         texasClient.getSystemToken(
             audienceTarget = audienceTarget,
             identityProvider = identityProvider,
-            rewriteAudienceTarget = rewriteAudienceTarget,
             skipCache = skipCache,
         )
 }

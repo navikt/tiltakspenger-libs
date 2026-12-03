@@ -19,10 +19,8 @@ plugins {
     id("no.nav.tiltakspenger.publisering")
 }
 
-// TODO jah: Gradle genererer den publiserte toml-en på nytt og stripper alle kommentarer.
-// Sikkerhetsbegrunnelsene i katalogen — hvorfor netty, lz4 og jetty er pinnet, og hvorfor ktor er låst til 3.4-linja —
-// følger derfor ikke med til konsumentene, som ser versjonene uten å se hvorfor de står der.
-// Vurder å speile begrunnelsene i README, eller å la plattformen bære dem.
+// Gradle genererer den publiserte TOML-fila på nytt og fjerner alle kommentarer.
+// Begrunnelsene for låste versjoner står derfor bare i kilden, https://github.com/navikt/tiltakspenger-libs/blob/main/gradle/libs.versions.toml.
 catalog {
     versionCatalog {
         from(files("../gradle/libs.versions.toml"))

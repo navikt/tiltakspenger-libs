@@ -43,14 +43,37 @@ val standardEkskluderteKataloger = setOf("build", ".gradle", ".git", ".idea", "n
  * Brukes av reglene som leser markdown og byggfiler fra disk i stedet for gjennom et Konsist-scope.
  *
  * Filer som forsvinner mens skanningen pågår hoppes over, se [TålerForsvunnedeFiler].
+ * Filer og kataloger git ignorerer hoppes også over, se [gitIgnorerte].
  */
 internal fun Path.filerUnder(ekskluderteKataloger: Set<String>, predikat: (Path) -> Boolean): Sequence<Path> {
     val filer = mutableListOf<Path>()
     Files.walkFileTree(this, TålerForsvunnedeFiler { path -> filer.add(path) })
+    val ignorerte = gitIgnorerte()
     return filer
         .asSequence()
         .filter(predikat)
         .filterNot { path -> relativize(path).any { segment -> segment.toString() in ekskluderteKataloger } }
+        .filterNot { path -> ignorerte.any { path.normalize().startsWith(it) } }
+}
+
+/**
+ * Stiene under rota som git ignorerer, for eksempel lokale testdata som `.dev-testbrukere.json`.
+ * Slike filer finnes bare på utviklerens maskin, så uten filteret feiler en regel lokalt mens CI er grønn.
+ * En ignorert katalog kommer med som én sti.
+ * Er rota ikke i et git-repo, eller mangler git, blir settet tomt og alt skannes.
+ */
+private fun Path.gitIgnorerte(): Set<Path> {
+    val prosess = try {
+        ProcessBuilder("git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+            .directory(toFile())
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+    } catch (_: IOException) {
+        return emptySet()
+    }
+    val utdata = prosess.inputStream.readBytes().toString(Charsets.UTF_8)
+    if (prosess.waitFor() != 0) return emptySet()
+    return utdata.split('\u0000').filter { it.isNotEmpty() }.map { resolve(it.removeSuffix("/")).normalize() }.toSet()
 }
 
 /**

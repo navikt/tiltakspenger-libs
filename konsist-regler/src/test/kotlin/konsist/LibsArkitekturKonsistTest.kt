@@ -26,6 +26,11 @@ internal class LibsArkitekturKonsistTest {
     }
 
     @Test
+    fun `ingen importer brukes bare i KDoc`() {
+        IngenImportKunForKDoc.assert(Konsist.scopeFromProject())
+    }
+
+    @Test
     fun `all testkode bruker JUnit 5, ikke JUnit 4`() {
         IngenJUnit4.assert(Konsist.scopeFromTest())
     }
@@ -68,6 +73,28 @@ internal class LibsArkitekturKonsistTest {
     @Test
     fun `Clock-parametre har ikke default-verdi i produksjonskode`() {
         IngenClockDefault.assert(Konsist.scopeFromProduction().slice { file -> "test-common" !in file.path })
+    }
+
+    /**
+     * `InternalPipeline.kt` er unntatt fordi funksjonene der er `HttpKlient` sin egen interne pipeline, skilt ut i en egen fil som `internal`/`private` extension-funksjoner på klassen.
+     * `PostgresSessionContext.kt` og `PostgresTransactionContext.kt` er unntatt fordi `withSession(sessionFactory)` og `withTransaction(sessionFactory)` er repolagets egen sesjonsmekanikk.
+     */
+    private val unntattTilstandsfulleTyper = setOf(
+        "httpklient/infra/InternalPipeline.kt",
+        "persistering/infra/PostgresSessionContext.kt",
+        "persistering/infra/PostgresTransactionContext.kt",
+    )
+
+    private fun tilstandsfulleTyperScope() = Konsist.scopeFromProduction().slice { file -> "test-common" !in file.path }
+
+    @Test
+    fun `tilstandsfulle typer gis bare til klassene som eier dem`() {
+        TilstandsfulleTyperBareIKlasser.assert(tilstandsfulleTyperScope(), unntatteFilstier = unntattTilstandsfulleTyper)
+    }
+
+    @Test
+    fun `whitelisten for tilstandsfulle typer inneholder ingen ryddede filer`() {
+        assertWhitelistenErRyddet(unntattTilstandsfulleTyper, TilstandsfulleTyperBareIKlasser.brudd(tilstandsfulleTyperScope()))
     }
 
     /**

@@ -62,6 +62,7 @@ class BakgrunnsprosessmålingerTest {
         val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         val consumer = ManagedKafkaConsumer(
             topic = topic,
+            kanLoggeKey = true,
             config = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost()).consumerConfig(
                 keyDeserializer = StringDeserializer(),
                 valueDeserializer = StringDeserializer(),

@@ -40,64 +40,44 @@ internal class AdressebeskyttelseTest {
     }
 
     @Test
-    fun `nyeste dokumenterte gradering vinner`() {
-        val eldst = adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.UGRADERT,
+    fun `strengeste dokumenterte gradering vinner uansett hvilken som er nyest`() {
+        val eldstOgStrengest = adressebeskyttelse(
+            gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG,
             master = Kilde.FREG,
             ajourholdstidspunkt = nå.minusDays(1),
         )
         val nyest = adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG,
+            gradering = AdressebeskyttelseGradering.FORTROLIG,
             master = Kilde.FREG,
             ajourholdstidspunkt = nå,
         )
 
-        avklarGradering(listOf(eldst, nyest)) shouldBe AdressebeskyttelseGradering.STRENGT_FORTROLIG.right()
+        avklarGradering(listOf(eldstOgStrengest, nyest)) shouldBe AdressebeskyttelseGradering.STRENGT_FORTROLIG.right()
+        avklarGradering(listOf(nyest, eldstOgStrengest)) shouldBe AdressebeskyttelseGradering.STRENGT_FORTROLIG.right()
+    }
+
+    @Test
+    fun `strengt fortrolig utland går foran strengt fortrolig`() {
+        val strengtFortrolig = adressebeskyttelse(gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG, master = Kilde.FREG)
+        val utland = adressebeskyttelse(gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG_UTLAND, master = Kilde.PDL)
+
+        avklarGradering(listOf(strengtFortrolig, utland)) shouldBe AdressebeskyttelseGradering.STRENGT_FORTROLIG_UTLAND.right()
     }
 
     @Test
     fun `graderinger brukeren selv har meldt inn teller ikke`() {
         val fraBrukerSelv = adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.FORTROLIG,
+            gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG,
             master = Kilde.PDL,
             kilde = Kilde.BRUKER_SELV,
         )
+        val dokumentert = adressebeskyttelse(
+            gradering = AdressebeskyttelseGradering.FORTROLIG,
+            master = Kilde.FREG,
+        )
 
+        avklarGradering(listOf(fraBrukerSelv, dokumentert)) shouldBe AdressebeskyttelseGradering.FORTROLIG.right()
         avklarGradering(listOf(fraBrukerSelv)) shouldBe FellesPersonklientError.AdressebeskyttelseKunneIkkeAvklares.left()
-    }
-
-    /**
-     * Endringstidspunktet hentes fra folkeregistermetadataen når mastern er FREG, ellers fra nyeste endring.
-     * Her er PDL master uten registrert endringstidspunkt, så sorteringen faller tilbake på null uten å feile.
-     */
-    @Test
-    fun `gradering med PDL som master sorteres på nyeste endring`() {
-        val utenTidspunkt = adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.FORTROLIG,
-            master = Kilde.PDL,
-            registrert = null,
-        )
-
-        avklarGradering(listOf(utenTidspunkt)) shouldBe AdressebeskyttelseGradering.FORTROLIG.right()
-    }
-
-    /**
-     * Endringstidspunktet er null både når folkeregistermetadataen mangler på en FREG-mastret gradering og når PDL-mastret gradering ikke har noen endringer.
-     */
-    @Test
-    fun `gradering uten endringstidspunkt avklares fortsatt`() {
-        val fregUtenFolkeregistermetadata = Adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.STRENGT_FORTROLIG,
-            metadata = EndringsMetadata(master = Kilde.FREG),
-            folkeregistermetadata = null,
-        )
-        val pdlUtenEndringer = Adressebeskyttelse(
-            gradering = AdressebeskyttelseGradering.FORTROLIG,
-            metadata = EndringsMetadata(master = Kilde.PDL),
-        )
-
-        avklarGradering(listOf(fregUtenFolkeregistermetadata)) shouldBe AdressebeskyttelseGradering.STRENGT_FORTROLIG.right()
-        avklarGradering(listOf(pdlUtenEndringer)) shouldBe AdressebeskyttelseGradering.FORTROLIG.right()
     }
 
     @Test

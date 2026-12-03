@@ -9,7 +9,6 @@ import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.common.withWireMockServer
-import no.nav.tiltakspenger.libs.httpklient.HttpKlientMetadata
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Header
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.requestHeader
@@ -18,7 +17,7 @@ import java.net.URI
 
 /**
  * Karakteriserer hvem som "eier" headerne: vi setter et subset, mens `java.net.http.HttpClient` legger på sine egne transport-headere (Host, User-Agent, Content-Length) ved sending.
- * Vi fjerner dem aldri — de når serveren — men de finnes bevisst _ikke_ i [HttpKlientMetadata.requestHeaders]/`rawRequestString`.
+ * Vi fjerner dem aldri — de når serveren — men de finnes bevisst _ikke_ i [no.nav.tiltakspenger.libs.httpklient.HttpKlientMetadata.requestHeaders]/`rawRequestString`.
  * Grunnen er en bevisst begrensning, ikke en forglemmelse: JDK legger dem på i det ikke-offentlige connection-laget, og `HttpRequest.headers()` eksponerer dem ikke (verifisert), så vi kan verken lese dem tilbake fra klienten eller speile dem uten å reimplementere JDK-intern oppførsel (som ville bundet oss til Java-versjonen).
  */
 internal class HttpKlientDefaultHeadersTest {

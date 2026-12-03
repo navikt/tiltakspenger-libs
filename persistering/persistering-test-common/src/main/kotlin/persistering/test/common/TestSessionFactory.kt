@@ -6,7 +6,13 @@ import no.nav.tiltakspenger.libs.persistering.domene.SessionFactory
 import no.nav.tiltakspenger.libs.persistering.domene.TransactionContext
 import kotlin.concurrent.getOrSet
 
+/**
+ * Sesjonsfabrikk for tester som feiler når en ny sesjon startes mens en annen er åpen på samme tråd.
+ * Som [no.nav.tiltakspenger.libs.persistering.infra.PostgresSessionFactory] teller den bare nye sesjoner; en context som sendes inn, gjenbrukes uten å telles.
+ */
 class TestSessionFactory : SessionFactory {
+    private val sessionCounter = SessionCounter()
+
     companion object {
         // Gjør det enklere å verifisere i testene.
         val sessionContext =
@@ -30,7 +36,7 @@ class TestSessionFactory : SessionFactory {
         if (disableSessionCounter) {
             action(sessionContext)
         } else {
-            SessionCounter().withCountSessions {
+            sessionCounter.withCountSessions {
                 action(
                     sessionContext,
                 )
@@ -42,19 +48,17 @@ class TestSessionFactory : SessionFactory {
         disableSessionCounter: Boolean,
         action: (SessionContext) -> T,
     ): T =
-        if (disableSessionCounter) {
+        if (disableSessionCounter || sessionContext != null) {
             action(sessionContext ?: Companion.sessionContext)
         } else {
-            SessionCounter().withCountSessions {
-                action(sessionContext ?: Companion.sessionContext)
-            }
+            sessionCounter.withCountSessions { action(Companion.sessionContext) }
         }
 
     override fun <T> withTransactionContext(disableSessionCounter: Boolean, action: (TransactionContext) -> T): T =
         if (disableSessionCounter) {
             action(transactionContext)
         } else {
-            SessionCounter().withCountSessions { action(transactionContext) }
+            sessionCounter.withCountSessions { action(transactionContext) }
         }
 
     override fun <T> withTransactionContext(
@@ -62,26 +66,17 @@ class TestSessionFactory : SessionFactory {
         disableSessionCounter: Boolean,
         action: (TransactionContext) -> T,
     ): T =
-        if (disableSessionCounter) {
+        if (disableSessionCounter || transactionContext != null) {
             action(transactionContext ?: Companion.transactionContext)
         } else {
-            SessionCounter().withCountSessions {
-                action(transactionContext ?: Companion.transactionContext)
-            }
+            sessionCounter.withCountSessions { action(Companion.transactionContext) }
         }
 
     override fun <T> use(
         transactionContext: TransactionContext,
         disableSessionCounter: Boolean,
         action: (TransactionContext) -> T,
-    ): T =
-        if (disableSessionCounter) {
-            action(transactionContext)
-        } else {
-            SessionCounter().withCountSessions {
-                action(transactionContext)
-            }
-        }
+    ): T = action(transactionContext)
 
     fun newSessionContext() = sessionContext
 

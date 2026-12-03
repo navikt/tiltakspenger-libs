@@ -135,13 +135,13 @@ data class Periode(
     }
 
     /** Sjekker om til og med i LHS er dagen før fra og med i RHS */
-    fun tilstøter(other: Periode): Boolean = this.tilOgMed.plusDays(1) == other.fraOgMed
+    fun tilstøter(other: Periode): Boolean = ChronoUnit.DAYS.between(this.tilOgMed, other.fraOgMed) == 1L
 
     fun leggSammen(other: Periode, godtaOverlapp: Boolean = true): List<Periode> {
         if (!godtaOverlapp && this.overlapperMed(other)) {
             throw IllegalArgumentException("Listen inneholder overlappende perioder")
         }
-        return if (this.overlapperMed(other) || this.tilstøter(other)) {
+        return if (this.overlapperMed(other) || this.tilstøter(other) || other.tilstøter(this)) {
             listOf(Periode(minOf(fraOgMed, other.fraOgMed), maxOf(tilOgMed, other.tilOgMed)))
         } else {
             listOf(this, other)

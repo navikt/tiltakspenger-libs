@@ -125,6 +125,13 @@ class PeriodeTest {
     }
 
     @Test
+    fun `leggSammen slår sammen tilstøtende perioder uansett rekkefølge`() {
+        val senere = Periode(fraOgMed = 6.mai(2022), tilOgMed = 15.mai(2022))
+        val tidligere = Periode(fraOgMed = 1.mai(2022), tilOgMed = 5.mai(2022))
+        senere.leggSammen(tidligere) shouldBe listOf(Periode(fraOgMed = 1.mai(2022), tilOgMed = 15.mai(2022)))
+    }
+
+    @Test
     fun `hvis man legger sammen to tilstøtende perioder og en tredje separat periode får man to perioder`() {
         val periodeEn = Periode(fraOgMed = 6.mai(2022), tilOgMed = 15.mai(2022))
         val periodeTo = Periode(fraOgMed = 1.mai(2022), tilOgMed = 5.mai(2022))

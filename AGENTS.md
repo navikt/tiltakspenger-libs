@@ -46,6 +46,7 @@ Teamet tilpasser egne tjenester ved oppgradering til ny versjon.
 - **Delt byggoppsett for app-repoene** publiseres fra to egne moduler, fordi de to lagene kan ulike ting:
     - `versjonskatalog` — publiserer `gradle/libs.versions.toml` som en versjonskatalog.
       Den deklarerer koordinater og versjoner, og ikke noe mer: en katalog kan verken uttrykke constraints eller `exclude`.
+      Gradle fjerner kommentarene ved publisering, så begrunnelsene for låste versjoner står bare i `gradle/libs.versions.toml` i libs.
       Konsumeres i app-repoets `settings.gradle.kts` med `versionCatalogs { create("libs") { from("no.nav.tiltakspenger.libs:versjonskatalog:<versjon>") } }`.
     - `plattform` — en `java-platform`-BOM med constraints som virker transitivt, altså det versjonskatalogen ikke kan.
       Den låser libs-modulene til sin egen versjon, slik at app-repoene skriver libs-koordinatene uten versjon, og styrer de transitive versjonene vi ikke deklarerer selv (netty, jackson 2, kafka-clients med `strictly`, lz4, httpclient5/httpcore5).

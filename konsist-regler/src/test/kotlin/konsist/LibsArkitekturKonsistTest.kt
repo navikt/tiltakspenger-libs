@@ -76,6 +76,28 @@ internal class LibsArkitekturKonsistTest {
     }
 
     /**
+     * `InternalPipeline.kt` er unntatt fordi funksjonene der er `HttpKlient` sin egen interne pipeline, skilt ut i en egen fil som `internal`/`private` extension-funksjoner på klassen.
+     * `PostgresSessionContext.kt` og `PostgresTransactionContext.kt` er unntatt fordi `withSession(sessionFactory)` og `withTransaction(sessionFactory)` er repolagets egen sesjonsmekanikk.
+     */
+    private val unntattTilstandsfulleTyper = setOf(
+        "httpklient/infra/InternalPipeline.kt",
+        "persistering/infra/PostgresSessionContext.kt",
+        "persistering/infra/PostgresTransactionContext.kt",
+    )
+
+    private fun tilstandsfulleTyperScope() = Konsist.scopeFromProduction().slice { file -> "test-common" !in file.path }
+
+    @Test
+    fun `tilstandsfulle typer gis bare til klassene som eier dem`() {
+        TilstandsfulleTyperBareIKlasser.assert(tilstandsfulleTyperScope(), unntatteFilstier = unntattTilstandsfulleTyper)
+    }
+
+    @Test
+    fun `whitelisten for tilstandsfulle typer inneholder ingen ryddede filer`() {
+        assertWhitelistenErRyddet(unntattTilstandsfulleTyper, TilstandsfulleTyperBareIKlasser.brudd(tilstandsfulleTyperScope()))
+    }
+
+    /**
      * `httpklient`-infrastrukturen er unntatt fordi transporten selv er bygget på JDK-klienten (`java.net.http`).
      * `ktor-test-common` er unntatt fordi `defaultRequest` bruker `testApplication` sin ktor-klient — eneste vei inn til test-serveren, og ikke noe httpklient kan erstatte.
      */

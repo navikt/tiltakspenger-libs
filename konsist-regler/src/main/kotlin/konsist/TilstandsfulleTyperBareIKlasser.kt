@@ -1,0 +1,83 @@
+package no.nav.tiltakspenger.libs.konsist
+
+import com.lemonappdev.konsist.api.container.KoScope
+import com.lemonappdev.konsist.api.declaration.KoParameterDeclaration
+import com.lemonappdev.konsist.api.declaration.type.KoTypeDeclaration
+
+/**
+ * Tilstandsfulle typer (tjenester, repoer, klienter, jobber, sesjonsfabrikker og applikasjonskonteksten) lever bare som avhengigheter i klasser som eier dem: `*Service`, `*Repo`, `*Klient`, `*Jobb` og lignende.
+ * Klassene kan sende lambdaer videre, men gir aldri selve typen til en fri funksjon, datatype eller funksjonstype.
+ * En fri funksjon som tar en tjeneste, er en tjeneste uten navn og uten livssyklus, og en datatype eller lambda som bærer en tjeneste, gjør verdien tilstandsfull og vanskelig å teste.
+ *
+ * Regelen flagger:
+ * - parametre og receiver av tilstandsfull type på frie funksjoner (toppnivå, lokale og i `object` og `companion object`),
+ * - konstruktørparametre av tilstandsfull type i `data class` og `value class`,
+ * - funksjonstyper som tar en tilstandsfull type, i parametre, properties, returtyper og typealiaser.
+ *
+ * Typeargumenter teller med, så `List<SakRepo>` og `Lazy<SakService>` er tilstandsfulle, mens nøstede typer som `SakService.Feil` ikke er det.
+ * Bare konstruktørene til `data class` og `value class` sjekkes; vanlige klasser kan eie tilstandsfulle typer.
+ * Lambdaer uten deklarert type, for eksempel `{ kontekst: ApplicationContext -> … }`, fanges ikke.
+ *
+ * Frie funksjoner med receiver av type [standardReceivereSomEierRuter] er unntatt, fordi Ktor-ruter og -oppsett registreres som extension-funksjoner og regnes som rute-eiere.
+ * En type er tilstandsfull når navnet ender på ett av [standardSuffikser] eller [ekstraSuffikser].
+ * En lambda som bare leverer en tilstandsfull type, for eksempel `() -> SakService`, er lov.
+ * Kalleren velger scope, typisk `scopeFromProduction()`, siden testhjelpere gjerne tar en testkontekst.
+ */
+object TilstandsfulleTyperBareIKlasser {
+
+    val standardSuffikser = setOf("Service", "Repo", "Repository", "Klient", "Client", "Jobb", "SessionFactory", "ApplicationContext")
+
+    val standardReceivereSomEierRuter = setOf("Route", "Routing", "Application")
+
+    fun brudd(
+        scope: KoScope,
+        unntatteFilstier: Set<String> = emptySet(),
+        ekstraSuffikser: Set<String> = emptySet(),
+    ): List<String> {
+        val suffikser = standardSuffikser + ekstraSuffikser
+        fun String.erTilstandsfull() = !contains("->") && split('<', '>', ',', '?', ' ').any { navn -> suffikser.any { navn.trim().endsWith(it) } }
+        fun KoTypeDeclaration.erTilstandsfull() = text.erTilstandsfull()
+        fun String.erFunksjonstypeMedTilstand() = contains("->") && substringBeforeLast("->").replace(".(", " (").split('(', ')', ',', ':', ' ').any { it.erTilstandsfull() }
+
+        return scope.kildefiler()
+            .filterNot { file -> unntatteFilstier.any { sti -> file.path.endsWith(sti) } }
+            .flatMap { file ->
+                val objektfunksjoner = file.objects(includeNested = true).flatMap { it.functions(includeNested = false, includeLocal = true) }
+                val frieFunksjoner = (file.functions(includeNested = false, includeLocal = true) + objektfunksjoner)
+                    .filterNot { funksjon -> funksjon.receiverType?.name?.removeSuffix("?") in standardReceivereSomEierRuter }
+                val friFunksjonBrudd = frieFunksjoner.flatMap { funksjon ->
+                    val receiver = funksjon.receiverType?.takeIf { it.erTilstandsfull() }
+                        ?.let { "${funksjon.location}: den frie funksjonen `${funksjon.name}` har receiver av tilstandsfull type `${it.name}`" }
+                    val parametre = funksjon.parameters.filter { it.type.erTilstandsfull() }
+                        .map { "${it.location}: den frie funksjonen `${funksjon.name}` tar `${it.name}: ${it.type.name}`" }
+                    listOfNotNull(receiver) + parametre
+                }
+                val datatypeBrudd = file.classes(includeNested = true, includeLocal = true)
+                    .filter { klasse -> klasse.hasDataModifier || klasse.hasValueModifier }
+                    .flatMap { klasse -> klasse.primaryConstructor?.parameters.orEmpty().filter { it.type.erTilstandsfull() }.map { klasse.name to it } }
+                    .map { (klassenavn, parameter) -> "${parameter.location}: datatypen `$klassenavn` bærer `${parameter.name}: ${parameter.type.name}`" }
+                val alleParametre: List<KoParameterDeclaration> =
+                    file.functions(includeNested = true, includeLocal = true).flatMap { it.parameters } +
+                        file.classes(includeNested = true, includeLocal = true).flatMap { klasse -> klasse.constructors.flatMap { it.parameters.orEmpty() } }
+                val funksjonstypeBrudd = alleParametre.filter { it.type.text.erFunksjonstypeMedTilstand() }
+                    .map { "${it.location}: funksjonstypen til `${it.name}` tar en tilstandsfull type: `${it.type.text}`" } +
+                    file.properties(includeNested = true).filter { it.type?.text?.erFunksjonstypeMedTilstand() == true }
+                        .map { "${it.location}: funksjonstypen til `${it.name}` tar en tilstandsfull type: `${it.type?.text}`" } +
+                    file.functions(includeNested = true, includeLocal = true).filter { it.returnType?.text?.erFunksjonstypeMedTilstand() == true }
+                        .map { "${it.location}: returtypen til `${it.name}` tar en tilstandsfull type: `${it.returnType?.text}`" } +
+                    file.typeAliases.filter { it.type.text.erFunksjonstypeMedTilstand() }
+                        .map { "${it.location}: typealiaset `${it.name}` tar en tilstandsfull type: `${it.type.text}`" }
+                friFunksjonBrudd + datatypeBrudd + funksjonstypeBrudd
+            }
+            .distinct()
+    }
+
+    fun assert(
+        scope: KoScope,
+        unntatteFilstier: Set<String> = emptySet(),
+        ekstraSuffikser: Set<String> = emptySet(),
+    ) = assertIngenBrudd(
+        brudd(scope, unntatteFilstier, ekstraSuffikser),
+        "Tjenester, repoer, klienter, jobber og applikasjonskonteksten gis bare til klassene som eier dem, aldri til frie funksjoner, datatyper eller funksjonstyper; send heller en lambda fra klassen.",
+    )
+}

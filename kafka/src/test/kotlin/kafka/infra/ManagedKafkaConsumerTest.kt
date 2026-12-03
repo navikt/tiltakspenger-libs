@@ -70,6 +70,7 @@ class ManagedKafkaConsumerTest {
         val consumer = ManagedKafkaConsumer(
             topic = topic,
             config = stringConsumerConfig(),
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -100,6 +101,7 @@ class ManagedKafkaConsumerTest {
         produceStringString(ProducerRecord(topic, null, key, "value", listOf(RecordHeader("fagsystem", "TILTAKSPENGER".toByteArray()))))
 
         val consumer = ManagedKafkaConsumer<String, String>(
+            kanLoggeKey = true,
             topic = topic,
             config = stringConsumerConfig(),
             pollDuration = testPollDuration,
@@ -141,6 +143,7 @@ class ManagedKafkaConsumerTest {
         val consumer = ManagedKafkaConsumer(
             topic = uuidTopic,
             config = config,
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -173,6 +176,7 @@ class ManagedKafkaConsumerTest {
         produceStringString(ProducerRecord(topic, key, value))
 
         val consumer = ManagedKafkaConsumer<String, String>(
+            kanLoggeKey = true,
             topic = topic,
             config = stringConsumerConfig(),
             pollDuration = testPollDuration,
@@ -211,6 +215,7 @@ class ManagedKafkaConsumerTest {
         val consumed = mutableListOf<Int>()
         val failures = mutableListOf(7, 22, 22)
         val consumer = ManagedKafkaConsumer<Int, Int>(
+            kanLoggeKey = true,
             topic = intTopic.name(),
             config = intConsumerConfig(),
             pollDuration = testPollDuration,
@@ -262,6 +267,7 @@ class ManagedKafkaConsumerTest {
         val consumed = mutableMapOf<Int, Int>()
         val failures = mutableListOf(7)
         val consumer = ManagedKafkaConsumer<Int, Int>(
+            kanLoggeKey = true,
             topic = intTopic.name(),
             config = intConsumerConfig(),
             pollDuration = testPollDuration,
@@ -324,6 +330,7 @@ class ManagedKafkaConsumerTest {
         }
 
         val consumer = ManagedKafkaConsumer<Int, Int>(
+            kanLoggeKey = true,
             topic = intTopic.name(),
             config = configWithHigherMaxPoll,
             pollDuration = testPollDuration,
@@ -360,6 +367,7 @@ class ManagedKafkaConsumerTest {
         val consumer = ManagedKafkaConsumer(
             topic = topic,
             config = stringConsumerConfig(),
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -397,6 +405,7 @@ class ManagedKafkaConsumerTest {
         val consumer = ManagedKafkaConsumer(
             topic = topic,
             config = config,
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -438,6 +447,7 @@ class ManagedKafkaConsumerTest {
         val førsteConsumer = ManagedKafkaConsumer(
             topic = topic,
             config = config,
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,
@@ -459,6 +469,7 @@ class ManagedKafkaConsumerTest {
         val andreConsumer = ManagedKafkaConsumer(
             topic = topic,
             config = config,
+            kanLoggeKey = true,
             pollDuration = testPollDuration,
             baseBackoffDelayMillis = testBaseBackoffDelayMillis,
             initialBackoffDelayMillis = testInitialBackoffDelayMillis,

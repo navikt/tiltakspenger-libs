@@ -50,6 +50,7 @@ class MinConsumer(
             valueDeserializer = StringDeserializer(),
             groupId = groupId,
         ),
+        kanLoggeKey = true,
         consume = ::consume,
     )
 
@@ -72,12 +73,18 @@ if (Configuration.isNais()) {
 `ManagedKafkaConsumer` stopper seg ikke selv ved shutdown og registrerer bevisst ingen shutdown-hook.
 Den som starter consumeren, kaller `stop()`; i appene gjør livssyklusen i `ktor-common` det når consumeren er registrert med `KafkaConsumerOppsett`.
 
+## Logging av key
+
+`ManagedKafkaConsumer` og `Producer` logger metadata for hver melding, og `kanLoggeKey` avgjør om key-en er med.
+Parameteret har ingen standardverdi, så du må velge verdi for hvert topic.
+Sett `false` når key-en er en personopplysning, for eksempel fnr.
+
 ## Producer
 
 `Producer` tar konfigurasjonsmappa direkte, på samme måte som `ManagedKafkaConsumer`:
 
 ```kotlin
-val producer = Producer<String, String>(producerConfig = kafkaConfig.producerConfig())
+val producer = Producer<String, String>(producerConfig = kafkaConfig.producerConfig(), kanLoggeKey = true)
 ```
 
 `producerConfig()` bruker String-serialisering for nøkkel og verdi; trenger du noe annet, finnes en variant som tar serialisererne som parametre.
@@ -94,7 +101,8 @@ Det gamle `KafkaConfig`-interfacet med `KafkaConfigImpl` og `LocalKafkaConfig` i
 - `KafkaConfigImpl(autoOffsetReset = …)` → `KafkaConfig.fraNaisEnv(autoOffsetReset = …)`.
 - `LocalKafkaConfig()` → `KafkaConfig(kafkaBrokers = "localhost:9092")`.
 - `kafkaConfig.avroConsumerConfig(…)` → pakk configen i `AvroKafkaConfig` fra modulen `kafka-avro`.
-- `Producer(kafkaConfig)` → `Producer(producerConfig = kafkaConfig.producerConfig())`.
+- `Producer(kafkaConfig)` → `Producer(producerConfig = kafkaConfig.producerConfig(), kanLoggeKey = …)`.
+- `kanLoggeKey` har ikke lenger standardverdi; sett `true` der du logget key-en før.
 - Pakkenavnet er nytt: `no.nav.tiltakspenger.libs.kafka.infra` (og `…kafka.avro.infra` for avro).
 
 ## Praktiske regler

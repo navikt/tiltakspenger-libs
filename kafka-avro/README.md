@@ -25,6 +25,7 @@ val consumer = ManagedKafkaConsumer(
         valueDeserializer = KafkaAvroDeserializer(),
         groupId = groupId,
     ),
+    kanLoggeKey = true,
     consume = ::consume,
 )
 ```

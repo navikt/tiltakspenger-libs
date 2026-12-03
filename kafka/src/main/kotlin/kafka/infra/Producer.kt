@@ -17,7 +17,11 @@ import org.apache.kafka.clients.producer.ProducerRecord
  */
 class Producer<K, V>(
     producerConfig: Map<String, *>,
-    private val kanLoggeKey: Boolean = true,
+    /**
+     * Styrer om key-en kan skrives til vanlig logg.
+     * Sett `false` når key-en er en personopplysning, for eksempel fnr.
+     */
+    private val kanLoggeKey: Boolean,
 ) : AutoCloseable {
     private val log = KotlinLogging.logger {}
     private val producer = KafkaProducer<K, V>(producerConfig)
@@ -43,29 +47,6 @@ class Producer<K, V>(
 
         log.info {
             "Produserte melding til topic ${metadata.topic()}, " +
-                keyLogStatement +
-                "offset=${metadata.offset()}, " +
-                "partition=${metadata.partition()}"
-        }
-    }
-
-    fun tombstone(topic: String, key: K) {
-        val value: V? = null
-        val record = ProducerRecord(
-            topic,
-            key,
-            value,
-        )
-
-        val metadata = producer.send(record).get()
-        val keyLogStatement = if (kanLoggeKey) {
-            "key=${record.key()} "
-        } else {
-            ""
-        }
-
-        log.info {
-            "Produserte tombstone til topic ${metadata.topic()}, " +
                 keyLogStatement +
                 "offset=${metadata.offset()}, " +
                 "partition=${metadata.partition()}"

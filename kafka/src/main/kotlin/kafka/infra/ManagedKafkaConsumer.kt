@@ -35,7 +35,11 @@ class ManagedKafkaConsumer<K, V>(
     private val pollDuration: Duration = Duration.ofSeconds(1),
     /** Maks tid [stop] venter på at en pågående batch blir ferdig behandlet og committet før coroutinen avbrytes. */
     private val shutdownTimeout: Duration = Duration.ofSeconds(10),
-    private val kanLoggeKey: Boolean = true,
+    /**
+     * Styrer om key-en kan skrives til vanlig logg.
+     * Sett `false` når key-en er en personopplysning, for eksempel fnr.
+     */
+    private val kanLoggeKey: Boolean,
     baseBackoffDelayMillis: Long = 500L,
     initialBackoffDelayMillis: Long = 1000L,
     private val log: KLogger? = KotlinLogging.logger {},

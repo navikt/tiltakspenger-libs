@@ -13,6 +13,7 @@ internal class IngenImportKunForKDocTest {
         IngenImportKunForKDoc.brudd(scope).map { it.substringAfterLast("/") } shouldContainExactly listOf(
             "Brudd.kt: fixture.annet.BareIKDoc",
             "Brudd.kt: fixture.annet.Original as AliasBareIKDoc",
+            "Brudd.kt: fixture.annet.MedHalekommentar",
         )
     }
 
@@ -20,6 +21,6 @@ internal class IngenImportKunForKDocTest {
     fun `assert kaster med lesbar melding ved brudd`() {
         val feil = shouldThrow<AssertionError> { IngenImportKunForKDoc.assert(scope) }
         feil.message shouldContain "full sti"
-        feil.message shouldContain "Fant 2 brudd"
+        feil.message shouldContain "Fant 3 brudd"
     }
 }

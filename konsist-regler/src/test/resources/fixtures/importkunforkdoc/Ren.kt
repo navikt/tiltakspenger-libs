@@ -10,6 +10,7 @@ import kotlin.getValue
 
 /**
  * Se [BrukesIKode], [AliasIKode], [fixture.annet.FullSti] og [tekst][fixture.annet.MedVisningstekst].
+ * Delegeringen bruker [getValue] implisitt.
  * Ordet BrukesIKodeMedSuffiks teller ikke som bruk av importen.
  */
 class Ren(val verdi: BrukesIKode, val alias: AliasIKode) {

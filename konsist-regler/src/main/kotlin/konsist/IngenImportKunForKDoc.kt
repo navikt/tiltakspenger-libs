@@ -9,7 +9,8 @@ import com.lemonappdev.konsist.api.container.KoScope
  *
  * Regelen flagger en import når navnet (eller aliaset) står i en kommentar, men ikke i koden.
  * ktlint fanger importer som ikke nevnes noe sted.
- * Implisitte operatorer som `getValue` nevnes ikke i kommentarer.
+ * Importer av operatorer som `getValue` og `plus` flagges aldri, fordi de kan brukes implisitt uten at navnet står i koden.
+ * En kommentar bak importen, for eksempel `import a.B // forklaring`, hindrer ikke sjekken.
  * Navnet matches også etter punktum, så extensions som `5.seconds` teller som bruk.
  * Innhold i strenger teller som bruk, slik at `"$navn"` og `"${Navn.verdi}"` ikke gir falske brudd.
  * Kommentarer skilles fra kode tegn for tegn, ikke linje for linje, så en linje som starter med spread-operatoren `*` er kode.
@@ -18,12 +19,13 @@ object IngenImportKunForKDoc {
 
     fun brudd(scope: KoScope): List<String> {
         return scope.kildefiler().flatMap { file ->
-            val importer = file.text.lines().mapNotNull { linje -> importRegex.matchEntire(linje.trim()) }
+            val importer = file.text.lines().mapNotNull { linje -> importRegex.matchEntire(linje.substringBefore("//").trim()) }
             val (kode, kommentarer) = file.text.utenImportlinjer().delIKodeOgKommentarer()
             importer
                 .filterNot { import -> import.groupValues[1].endsWith(".*") }
                 .filter { import ->
                     val navn = import.groupValues[2].ifEmpty { import.groupValues[1].substringAfterLast('.') }.trim('`')
+                    if (navn in operatornavn || navn.matches(komponentRegex)) return@filter false
                     val navnRegex = Regex("""(?<![\p{L}\p{N}_])${Regex.escape(navn)}(?![\p{L}\p{N}_])""")
                     !navnRegex.containsMatchIn(kode) && navnRegex.containsMatchIn(kommentarer)
                 }
@@ -35,6 +37,14 @@ object IngenImportKunForKDoc {
         brudd(scope),
         "Ikke importer bare for KDoc. Skriv lenken med full sti, for eksempel [no.nav.tiltakspenger.libs.periode.Periode]. Følgende importer brukes bare i KDoc eller kommentarer.",
     )
+
+    private val operatornavn = setOf(
+        "getValue", "setValue", "provideDelegate", "invoke", "get", "set", "contains", "iterator", "next", "hasNext",
+        "plus", "minus", "times", "div", "rem", "rangeTo", "rangeUntil", "unaryPlus", "unaryMinus", "not", "inc", "dec",
+        "plusAssign", "minusAssign", "timesAssign", "divAssign", "remAssign", "compareTo", "equals",
+    )
+
+    private val komponentRegex = Regex("""component\d+""")
 
     private val importRegex = Regex("""import\s+([\p{L}\p{N}_.`*]+)(?:\s+as\s+([\p{L}\p{N}_`]+))?\s*;?""")
 

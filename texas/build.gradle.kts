@@ -15,7 +15,8 @@ dependencies {
     implementation(project(":logging"))
     implementation(project(":common"))
     implementation(project(":json"))
-    implementation(project(":ktor-common"))
+    // ktor-common er api: saksbehandlerEllerAvvisning returnerer ErrorJson.
+    api(project(":ktor-common"))
 
     // TexasClientFake leser claimene i et JWT med felles objectMapper.
     testFixturesImplementation(project(":json"))

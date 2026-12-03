@@ -19,3 +19,7 @@ fun (() -> SakService).tasks(): List<String> = emptyList()
 fun lagTasks(lagService: () -> SakService): List<String> = emptyList()
 
 fun behandle(håndter: (SakService.Feil) -> Unit, oppslag: (List<SakService.Feil>) -> Unit) = Unit
+
+fun medLeverandør(bruk: (() -> SakService) -> Unit) = Unit
+
+fun lagParMedLambda(lag: () -> Pair<SakService, (String) -> Unit>) = Unit

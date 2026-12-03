@@ -14,13 +14,14 @@ import com.lemonappdev.konsist.api.declaration.type.KoTypeDeclaration
  * - konstruktørparametre av tilstandsfull type i `data class` og `value class`,
  * - funksjonstyper som tar en tilstandsfull type, i parametre, properties, returtyper og typealiaser.
  *
- * Typeargumenter teller med, så `List<SakRepo>` og `Lazy<SakService>` er tilstandsfulle, mens nøstede typer som `SakService.Feil` ikke er det.
+ * Typeargumenter teller med, så `List<SakRepo>` og `Pair<() -> Unit, SakRepo>` er tilstandsfulle, mens nøstede typer som `SakService.Feil` ikke er det.
+ * Typene tolkes som et tre, så en funksjonstype flagges bare når en av inndataene er tilstandsfull, også inne i en annen funksjonstype som `((SakService) -> Unit) -> Unit`.
  * Bare konstruktørene til `data class` og `value class` sjekkes; vanlige klasser kan eie tilstandsfulle typer.
  * Lambdaer uten deklarert type, for eksempel `{ kontekst: ApplicationContext -> … }`, fanges ikke.
  *
  * Frie funksjoner med receiver av type [standardReceivereSomEierRuter] er unntatt, fordi Ktor-ruter og -oppsett registreres som extension-funksjoner og regnes som rute-eiere.
  * En type er tilstandsfull når navnet ender på ett av [standardSuffikser] eller [ekstraSuffikser].
- * En lambda som bare leverer en tilstandsfull type, for eksempel `() -> SakService`, er lov.
+ * En lambda som bare leverer en tilstandsfull type, for eksempel `() -> SakService` eller `(() -> SakService) -> Unit`, er lov.
  * Kalleren velger scope, typisk `scopeFromProduction()`, siden testhjelpere gjerne tar en testkontekst.
  */
 object TilstandsfulleTyperBareIKlasser {
@@ -35,9 +36,19 @@ object TilstandsfulleTyperBareIKlasser {
         ekstraSuffikser: Set<String> = emptySet(),
     ): List<String> {
         val suffikser = standardSuffikser + ekstraSuffikser
-        fun String.erTilstandsfull() = !contains("->") && split('<', '>', ',', '?', ' ').any { navn -> suffikser.any { navn.trim().endsWith(it) } }
-        fun KoTypeDeclaration.erTilstandsfull() = text.erTilstandsfull()
-        fun String.erFunksjonstypeMedTilstand() = contains("->") && substringBeforeLast("->").replace(".(", " (").split('(', ')', ',', ':', ' ').any { it.erTilstandsfull() }
+        fun String.nevnerTilstandsfullType() = split('<', '>', ',', '?', '(', ')', ':', '.', ' ', '\n').any { navn -> suffikser.any { navn.trim().endsWith(it) } }
+        fun Type.erTilstandsfull(): Boolean = when (this) {
+            is Type.Navn -> suffikser.any { navn.endsWith(it) } || argumenter.any { it.erTilstandsfull() }
+            is Type.Funksjon -> false
+            is Type.Utolket -> !tekst.contains("->") && tekst.nevnerTilstandsfullType()
+        }
+        fun Type.harFunksjonstypeMedTilstand(): Boolean = when (this) {
+            is Type.Navn -> argumenter.any { it.harFunksjonstypeMedTilstand() }
+            is Type.Funksjon -> inn.any { it.erTilstandsfull() } || (inn + ut).any { it.harFunksjonstypeMedTilstand() }
+            is Type.Utolket -> tekst.contains("->") && tekst.substringBeforeLast("->").nevnerTilstandsfullType()
+        }
+        fun KoTypeDeclaration.erTilstandsfull() = Type.fra(text).erTilstandsfull()
+        fun String.erFunksjonstypeMedTilstand() = Type.fra(this).harFunksjonstypeMedTilstand()
 
         return scope.kildefiler()
             .filterNot { file -> unntatteFilstier.any { sti -> file.path.endsWith(sti) } }
@@ -80,4 +91,176 @@ object TilstandsfulleTyperBareIKlasser {
         brudd(scope, unntatteFilstier, ekstraSuffikser),
         "Tjenester, repoer, klienter, jobber og applikasjonskonteksten gis bare til klassene som eier dem, aldri til frie funksjoner, datatyper eller funksjonstyper; send heller en lambda fra klassen.",
     )
+}
+
+/**
+ * Et forenklet typetre: et navn med typeargumenter, eller en funksjonstype der receiver og parametre er inndata.
+ * En tekst som ikke kan tolkes, blir [Utolket] og sjekkes grovt på navnene den inneholder, så et brudd ikke forsvinner i stillhet.
+ */
+private sealed interface Type {
+    data class Navn(val navn: String, val argumenter: List<Type>) : Type
+    data class Funksjon(val inn: List<Type>, val ut: Type) : Type
+    data class Utolket(val tekst: String) : Type
+
+    companion object {
+        fun fra(tekst: String): Type = TypeTolker(tekst).tolk() ?: Utolket(tekst)
+    }
+}
+
+private class TypeTolker(private val tekst: String) {
+    private var i = 0
+
+    fun tolk(): Type? = try {
+        type().takeIf {
+            hoppOverMellomrom()
+            i == tekst.length
+        }
+    } catch (_: IllegalStateException) {
+        null
+    }
+
+    private fun type(): Type {
+        hoppOverModifikatorer()
+        val grunntype = if (ser("(")) {
+            val elementer = parenteser()
+            if (ser("->")) {
+                i += 2
+                return Type.Funksjon(elementer, type())
+            }
+            elementer.singleOrNull() ?: error("Tom parentes i $tekst")
+        } else {
+            navn()
+        }
+        while (ser("?")) i++
+        if (ser(".(")) {
+            i++
+            val parametre = parenteser()
+            check(ser("->")) { "Mangler -> etter receiver i $tekst" }
+            i += 2
+            return Type.Funksjon(listOf(grunntype) + parametre, type())
+        }
+        return grunntype
+    }
+
+    private fun parenteser(): List<Type> {
+        check(ser("(")) { "Mangler ( i $tekst" }
+        i++
+        val elementer = mutableListOf<Type>()
+        while (!ser(")")) {
+            hoppOverParameternavn()
+            elementer += type()
+            if (ser(",")) i++
+        }
+        i++
+        return elementer
+    }
+
+    private fun navn(): Type.Navn {
+        val ledd = mutableListOf<String>()
+        val argumenter = mutableListOf<Type>()
+        do {
+            if (ledd.isNotEmpty()) i++
+            ledd += identifikator()
+            if (ser("<")) argumenter += typeargumenter()
+        } while (ser(".") && !ser(".("))
+        return Type.Navn(ledd.joinToString("."), argumenter)
+    }
+
+    private fun typeargumenter(): List<Type> {
+        i++
+        val argumenter = mutableListOf<Type>()
+        while (!ser(">")) {
+            if (ser("*")) {
+                i++
+            } else {
+                hoppOverVarians()
+                argumenter += type()
+            }
+            if (ser(",")) i++
+        }
+        i++
+        return argumenter
+    }
+
+    private fun hoppOverModifikatorer() {
+        while (true) {
+            hoppOverMellomrom()
+            when {
+                ser("@") -> {
+                    i++
+                    identifikator()
+                    while (ser(".")) {
+                        i++
+                        identifikator()
+                    }
+                    if (tekst.startsWith("(", i)) hoppOverBalansertParentes()
+                }
+
+                ordFølger("suspend") -> i += "suspend".length
+
+                else -> return
+            }
+        }
+    }
+
+    private fun hoppOverVarians() {
+        hoppOverMellomrom()
+        val ord = listOf("in", "out").firstOrNull { ordFølger(it) } ?: return
+        val lagret = i
+        i += ord.length
+        if (ser(",") || ser(">") || ser("?") || ser(".") || ser("<")) i = lagret
+    }
+
+    private fun hoppOverParameternavn() {
+        val lagret = i
+        hoppOverMellomrom()
+        if (i < tekst.length && tekst[i].erIdentifikatortegn()) {
+            identifikator()
+            if (ser(":") && !ser("::")) {
+                i++
+                return
+            }
+        }
+        i = lagret
+    }
+
+    private fun hoppOverBalansertParentes() {
+        var dybde = 0
+        do {
+            when (tekst.getOrNull(i) ?: error("Ubalansert parentes i $tekst")) {
+                '(' -> dybde++
+                ')' -> dybde--
+            }
+            i++
+        } while (dybde > 0)
+    }
+
+    private fun identifikator(): String {
+        hoppOverMellomrom()
+        val start = i
+        while (i < tekst.length && tekst[i].erIdentifikatortegn()) i++
+        check(i > start) { "Forventet et navn på posisjon $start i $tekst" }
+        return tekst.substring(start, i)
+    }
+
+    private fun ordFølger(ord: String): Boolean =
+        tekst.startsWith(ord, i) && tekst.getOrNull(i + ord.length)?.erIdentifikatortegn() != true
+
+    private fun ser(tegn: String): Boolean {
+        hoppOverMellomrom()
+        return tekst.startsWith(tegn, i)
+    }
+
+    private fun hoppOverMellomrom() {
+        while (i < tekst.length) {
+            i = when {
+                tekst[i].isWhitespace() -> i + 1
+                tekst.startsWith("//", i) -> tekst.indexOf('\n', i).let { if (it == -1) tekst.length else it }
+                tekst.startsWith("/*", i) -> tekst.indexOf("*/", i + 2).let { if (it == -1) error("Uavsluttet kommentar i $tekst") else it + 2 }
+                else -> return
+            }
+        }
+    }
+
+    private fun Char.erIdentifikatortegn() = isLetterOrDigit() || this == '_' || this == '`'
 }

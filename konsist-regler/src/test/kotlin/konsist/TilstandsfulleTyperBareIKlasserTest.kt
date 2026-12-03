@@ -12,7 +12,7 @@ internal class TilstandsfulleTyperBareIKlasserTest {
     fun `flagger fri funksjon, objektfunksjon, receiver, datatype, typeargument, typealias, returtype og funksjonstype med tilstandsfull type`() {
         val brudd = TilstandsfulleTyperBareIKlasser.brudd(scope)
 
-        brudd shouldHaveSize 10
+        brudd shouldHaveSize 13
         brudd.single { "hentSak" in it } shouldContain "sakService: SakService"
         brudd.single { "lagre" in it } shouldContain "receiver"
         brudd.single { "Aktør" in it } shouldContain "repo: SakPostgresRepo"
@@ -23,6 +23,9 @@ internal class TilstandsfulleTyperBareIKlasserTest {
         brudd.single { "Samling" in it } shouldContain "List<SakPostgresRepo>"
         brudd.single { "returtypen til `opprett`" in it } shouldContain "ApplicationContext"
         brudd.single { "`oppsett`" in it } shouldContain "SakService.() -> Unit"
+        brudd.single { "`Par`" in it } shouldContain "Pair<() -> Unit, SakPostgresRepo>"
+        brudd.single { "`behandle`" in it } shouldContain "SakService"
+        brudd.single { "`håndter`" in it } shouldContain "((SakService) -> Unit) -> Unit"
     }
 
     @Test

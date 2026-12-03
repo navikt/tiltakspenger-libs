@@ -29,3 +29,13 @@ data class Samling(val repoer: List<SakPostgresRepo>)
 fun opprett(): suspend (ApplicationContext) -> String = { "" }
 
 class Bygger(private val oppsett: SakService.() -> Unit)
+
+data class Par(val par: Pair<() -> Unit, SakPostgresRepo>)
+
+class Nøstet(private val håndter: ((SakService) -> Unit) -> Unit)
+
+class MedKommentar(
+    private val behandle: (
+        sak: SakService, // forklaring
+    ) -> Unit,
+)

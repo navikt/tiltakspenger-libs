@@ -3,18 +3,16 @@ package no.nav.tiltakspenger.libs.jobber
 import arrow.core.left
 import arrow.core.nonEmptyListOf
 import arrow.core.right
-import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.AppenderBase
 import io.github.oshai.kotlinlogging.KLogger
-import io.github.oshai.kotlinlogging.KotlinLogging
+import io.github.oshai.kotlinlogging.KLoggingEventBuilder
+import io.github.oshai.kotlinlogging.Level
+import io.github.oshai.kotlinlogging.Marker
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldHaveAtLeastSize
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
-import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.delay
@@ -22,7 +20,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import no.nav.tiltakspenger.libs.common.CorrelationId
 import org.junit.jupiter.api.Test
-import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,7 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Merk: testene kjører mot **reell tid**, ikke virtuell tid.
  * [GruppertTaskExecutor] skedulerer på en intern coroutine-scope ([Skeduleringsscope] med [kotlinx.coroutines.Dispatchers.IO]) som ikke deler dispatcher med testtråden, så `runTest`/virtuell tid kan ikke drive den fremover.
- * Derfor venter vi i sanntid med kotest sine `eventually` (poll til assertion passerer) og `continually` (verifiser at en assertion holder gjennom hele vinduet) i stedet for faste `Thread.sleep`, slik at testene verken bruker mer tid enn nødvendig eller blir flaky.
+ * Derfor venter vi i sanntid med kotest sin `eventually` (poll til assertion passerer) og bruker `continually` der testen bekrefter at ingen ny kjøring starter etter `stop()`, i stedet for faste `Thread.sleep`, slik at testene verken bruker mer tid enn nødvendig eller blir flaky.
  */
 internal class GruppertTaskExecutorTest {
 
@@ -51,34 +48,36 @@ internal class GruppertTaskExecutorTest {
 
     private val ingenArbeid: suspend (CorrelationId) -> TaskResultat = { TaskResultat.IngenArbeid }
 
-    /** Trådsikker logback-appender som samler opp loggmeldingene fra executoren. */
-    private class LoggFanger : AppenderBase<ILoggingEvent>() {
+    /**
+     * Trådsikker in-memory logger som samler opp loggmeldinger per instans uten delt global Logback-tilstand.
+     */
+    private class Loggfanger(
+        override val name: String,
+    ) : KLogger {
         val meldinger = ConcurrentLinkedQueue<String>()
         val feilmeldinger = ConcurrentLinkedQueue<String>()
 
-        override fun append(hendelse: ILoggingEvent) {
-            meldinger.add(hendelse.formattedMessage)
-            if (hendelse.level == Level.ERROR) feilmeldinger.add(hendelse.formattedMessage)
-        }
-    }
+        override fun isLoggingEnabledFor(level: Level, marker: Marker?): Boolean = true
 
-    /** Lager en [KLogger] med unikt [navn] hvor alt som logges på debug og over fanges av den returnerte [LoggFanger]. */
-    private fun loggerMedFanger(navn: String): Pair<KLogger, LoggFanger> {
-        val underliggende = LoggerFactory.getLogger(navn) as ch.qos.logback.classic.Logger
-        underliggende.level = Level.DEBUG
-        val fanger = LoggFanger().apply { start() }
-        underliggende.addAppender(fanger)
-        return KotlinLogging.logger(navn) to fanger
+        override fun at(level: Level, marker: Marker?, block: KLoggingEventBuilder.() -> Unit) {
+            val hendelse = KLoggingEventBuilder().apply(block)
+            val melding = hendelse.message ?: return
+            meldinger.add(melding)
+            if (level == Level.ERROR) feilmeldinger.add(melding)
+        }
     }
 
     @Test
     fun `to serielle grupper med ulike intervaller kjører aldri samtidig`() {
         val running = AtomicInteger(0)
         val maxConcurrent = AtomicInteger(0)
+        val kjøringerA = AtomicInteger(0)
+        val kjøringerB = AtomicInteger(0)
 
-        fun task(): suspend (CorrelationId) -> TaskResultat = { _ ->
+        fun task(teller: AtomicInteger): suspend (CorrelationId) -> TaskResultat = { _ ->
             val current = running.incrementAndGet()
             maxConcurrent.updateAndGet { it.coerceAtLeast(current) }
+            teller.incrementAndGet()
             delay(15.milliseconds)
             running.decrementAndGet()
             TaskResultat.Ferdig
@@ -90,19 +89,22 @@ internal class GruppertTaskExecutorTest {
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
             grupper = nonEmptyListOf(
-                TaskGruppe(navn = "A", intervall = 20.milliseconds, tasks = nonEmptyListOf(task()), initialDelay = 5.milliseconds),
-                TaskGruppe(navn = "B", intervall = 35.milliseconds, tasks = nonEmptyListOf(task()), initialDelay = 5.milliseconds),
+                TaskGruppe(navn = "A", intervall = 20.milliseconds, tasks = nonEmptyListOf(task(kjøringerA)), initialDelay = 5.milliseconds),
+                TaskGruppe(navn = "B", intervall = 35.milliseconds, tasks = nonEmptyListOf(task(kjøringerB)), initialDelay = 5.milliseconds),
             ),
         )
-        // Verifiser kontinuerlig i sanntid at aldri mer enn én task kjører samtidig mens begge de serielle gruppene kjører flere sykluser.
-        runBlocking {
-            continually(300.milliseconds) {
-                maxConcurrent.get() shouldBeLessThanOrEqualTo 1
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringerA.get() shouldBeGreaterThanOrEqualTo 3
+                    kjøringerB.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
-        // Minst én task skal ha kjørt (og aldri mer enn én samtidig).
+        // Begge de serielle gruppene kjørte flere sykluser uten å overlappe hverandre.
         maxConcurrent.get() shouldBe 1
     }
 
@@ -139,14 +141,17 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til den parallelle gruppen har overlappet den trege serielle.
-        runBlocking {
-            eventually(10.seconds) {
-                // Den parallelle gruppen skal ha kjørt flere ganger mens den serielle henger i sin lange task, og ha overlappet den (maxConcurrent >= 2 beviser at de kjørte samtidig).
-                parallellKjørt.get() shouldBeGreaterThanOrEqualTo 3
-                maxConcurrent.get() shouldBeGreaterThanOrEqualTo 2
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    // Den parallelle gruppen skal ha kjørt flere ganger mens den serielle henger i sin lange task, og ha overlappet den (maxConcurrent >= 2 beviser at de kjørte samtidig).
+                    parallellKjørt.get() shouldBeGreaterThanOrEqualTo 3
+                    maxConcurrent.get() shouldBeGreaterThanOrEqualTo 2
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
     }
 
     @Test
@@ -176,13 +181,16 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til gruppen har drenert alle MerArbeid-rundene.
-        runBlocking {
-            eventually(10.seconds) {
-                // Skal ha drenert 4 MerArbeid-runder + minst 1 Ferdig-runde raskt etter hverandre, uten å vente intervallet.
-                kjøringer.get() shouldBeGreaterThanOrEqualTo 5
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    // Skal ha drenert 4 MerArbeid-runder + minst 1 Ferdig-runde raskt etter hverandre, uten å vente intervallet.
+                    kjøringer.get() shouldBeGreaterThanOrEqualTo 5
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
     }
 
     @Test
@@ -210,12 +218,15 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        runBlocking {
-            eventually(10.seconds) {
-                tidspunkter.size shouldBe 4
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    tidspunkter.size shouldBe 4
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
         tidspunkter.toList().zipWithNext { forrige, neste -> (neste - forrige) / 1_000_000 }.forEach {
             it shouldBeGreaterThanOrEqualTo 100L
         }
@@ -246,12 +257,15 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til minst to sykluser med A→B har kjørt.
-        runBlocking {
-            eventually(10.seconds) {
-                ranB.get() shouldBeGreaterThanOrEqualTo 2
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    ranB.get() shouldBeGreaterThanOrEqualTo 2
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         // Rekkefølgen skal alltid være A før B innen en syklus.
         val liste = hendelser.toList()
@@ -281,12 +295,15 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til minst én syklus med A og B har kjørt.
-        runBlocking {
-            eventually(10.seconds) {
-                ids.toList() shouldHaveAtLeastSize 2
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    ids.toList() shouldHaveAtLeastSize 2
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         val liste = ids.toList()
         liste shouldHaveAtLeastSize 2
@@ -296,10 +313,14 @@ internal class GruppertTaskExecutorTest {
 
     @Test
     fun `en gruppe kjører ikke når poden ikke er leder`() {
+        val fanger = Loggfanger("ikke-leder-test")
         val kjøringer = AtomicInteger(0)
+        val ledersjekker = AtomicInteger(0)
         val ikkeLeder = RunCheckFactory(
             leaderPodLookup = object : LeaderPodLookup {
-                override fun amITheLeader(localHostName: String) = false.right()
+                override fun amITheLeader(localHostName: String) = false.right().also {
+                    ledersjekker.incrementAndGet()
+                }
             },
             isReady = { true },
         )
@@ -309,6 +330,7 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(
                     navn = "gruppe",
@@ -331,13 +353,18 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        // Verifiser i sanntid at ingenting kjører siden poden ikke er leder.
-        runBlocking {
-            continually(200.milliseconds) {
-                kjøringer.get() shouldBe 0
+        // Vent til både den serielle og den parallelle løkka har evaluert startkriteriene og hoppet over kjøring.
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    ledersjekker.get() shouldBeGreaterThanOrEqualTo 4
+                    fanger.meldinger.any { it.startsWith("Serielle grupper hoppes over") } shouldBe true
+                    fanger.meldinger.any { it.startsWith("Gruppe 'parallell' hoppes over") } shouldBe true
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         kjøringer.get() shouldBe 0
     }
@@ -363,13 +390,16 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til en kjøring har startet, og stopp mens den pågår.
-        runBlocking {
-            eventually(10.seconds) {
-                startet.get() shouldBeGreaterThanOrEqualTo 1
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    startet.get() shouldBeGreaterThanOrEqualTo 1
+                }
             }
+            executor.stop() // skal blokkere til pågående kjøring er ferdig
+        } finally {
+            executor.stop() // idempotent
         }
-        executor.stop() // skal blokkere til pågående kjøring er ferdig
-        executor.stop() // idempotent
 
         startet.get() shouldBe fullført.get()
         startet.get() shouldBeGreaterThanOrEqualTo 1
@@ -404,12 +434,15 @@ internal class GruppertTaskExecutorTest {
             ),
         )
         // Vent i sanntid til minst én batch har startet, og stopp mens dreneringen pågår.
-        runBlocking {
-            eventually(10.seconds) {
-                startet.get() shouldBeGreaterThanOrEqualTo 1
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    startet.get() shouldBeGreaterThanOrEqualTo 1
+                }
             }
+        } finally {
+            executor.stop() // blokkerer til pågående batch er ferdig
         }
-        executor.stop() // blokkerer til pågående batch er ferdig
 
         // stop() venter på pågående batch, så alle startede batcher skal være fullført (ingen halv batch).
         startet.get() shouldBe fullført.get()
@@ -426,30 +459,33 @@ internal class GruppertTaskExecutorTest {
 
     @Test
     fun `serielle grupper med likt intervall der alle tasks melder IngenArbeid logger én samlet debuglinje per runde`() {
-        val (logger, fanger) = loggerMedFanger("ingen-arbeid-samlet-test")
+        val fanger = Loggfanger("ingen-arbeid-samlet-test")
         val executor = GruppertTaskExecutor.startJob(
             runCheckFactory = alltidLeder(),
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "A", intervall = 25.milliseconds, tasks = nonEmptyListOf(ingenArbeid), initialDelay = 5.milliseconds),
                 TaskGruppe(navn = "B", intervall = 25.milliseconds, tasks = nonEmptyListOf(ingenArbeid), initialDelay = 5.milliseconds),
             ),
         )
         // Vent i sanntid til en runde uten arbeid er logget; at begge gruppenavnene står i samme linje beviser at gruppene holder seg i samme runde.
-        runBlocking {
-            eventually(10.seconds) {
-                fanger.meldinger.any { it.matches(Regex("""Ingen av jobbene hadde arbeid i denne runden: A \(\d+ ms\), B \(\d+ ms\)""")) } shouldBe true
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    fanger.meldinger.any { it.matches(Regex("""Ingen av jobbene hadde arbeid i denne runden: A \(\d+ ms\), B \(\d+ ms\)""")) } shouldBe true
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
     }
 
     @Test
     fun `runde der en av gruppene hadde arbeid logger ikke ingen-arbeid-linjen`() {
-        val (logger, fanger) = loggerMedFanger("ingen-arbeid-blandet-test")
+        val fanger = Loggfanger("ingen-arbeid-blandet-test")
         val kjøringer = AtomicInteger(0)
         val medArbeid: suspend (CorrelationId) -> TaskResultat = { _ ->
             kjøringer.incrementAndGet()
@@ -460,26 +496,29 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "medArbeid", intervall = 20.milliseconds, tasks = nonEmptyListOf(medArbeid), initialDelay = 5.milliseconds),
                 TaskGruppe(navn = "utenArbeid", intervall = 20.milliseconds, tasks = nonEmptyListOf(ingenArbeid), initialDelay = 5.milliseconds),
             ),
         )
         // Vent i sanntid til flere runder har kjørt, slik at fraværet av linjen faktisk beviser noe.
-        runBlocking {
-            eventually(10.seconds) {
-                kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         fanger.meldinger.any { it.startsWith("Ingen av jobbene hadde arbeid") } shouldBe false
     }
 
     @Test
     fun `runde der en task feiler logger ikke ingen-arbeid-linjen selv om resten melder IngenArbeid`() {
-        val (logger, fanger) = loggerMedFanger("ingen-arbeid-feil-test")
+        val fanger = Loggfanger("ingen-arbeid-feil-test")
         val kjøringer = AtomicInteger(0)
         val feiler: suspend (CorrelationId) -> TaskResultat = { _ ->
             kjøringer.incrementAndGet()
@@ -490,25 +529,28 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "gruppe", intervall = 20.milliseconds, tasks = nonEmptyListOf(feiler, ingenArbeid), initialDelay = 5.milliseconds),
             ),
         )
         // Vent i sanntid til flere runder har kjørt, slik at fraværet av linjen faktisk beviser noe.
-        runBlocking {
-            eventually(10.seconds) {
-                kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         fanger.meldinger.any { it.startsWith("Ingen av jobbene hadde arbeid") } shouldBe false
     }
 
     @Test
     fun `runde der en task melder Feilet logger ikke ingen-arbeid-linjen selv om resten melder IngenArbeid`() {
-        val (logger, fanger) = loggerMedFanger("ingen-arbeid-feilet-status-test")
+        val fanger = Loggfanger("ingen-arbeid-feilet-status-test")
         val kjøringer = AtomicInteger(0)
         val feilet: suspend (CorrelationId) -> TaskResultat = { _ ->
             kjøringer.incrementAndGet()
@@ -519,70 +561,79 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "gruppe", intervall = 20.milliseconds, tasks = nonEmptyListOf(feilet, ingenArbeid), initialDelay = 5.milliseconds),
             ),
         )
         // Vent i sanntid til flere runder har kjørt, slik at fraværet av linjen faktisk beviser noe.
-        runBlocking {
-            eventually(10.seconds) {
-                kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringer.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         fanger.meldinger.any { it.startsWith("Ingen av jobbene hadde arbeid") } shouldBe false
     }
 
     @Test
     fun `parallell gruppe uten arbeid logger egen debuglinje`() {
-        val (logger, fanger) = loggerMedFanger("ingen-arbeid-parallell-test")
+        val fanger = Loggfanger("ingen-arbeid-parallell-test")
         val executor = GruppertTaskExecutor.startJob(
             runCheckFactory = alltidLeder(),
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "p", intervall = 20.milliseconds, tasks = nonEmptyListOf(ingenArbeid), initialDelay = 5.milliseconds, kjøremodus = Kjøremodus.PARALLELT),
             ),
         )
         // Vent i sanntid til en runde uten arbeid er logget for den parallelle gruppen.
-        runBlocking {
-            eventually(10.seconds) {
-                fanger.meldinger.any { it.matches(Regex("""Jobben 'p' hadde ikke arbeid i denne runden \(brukte \d+ ms\)\.""")) } shouldBe true
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    fanger.meldinger.any { it.matches(Regex("""Jobben 'p' hadde ikke arbeid i denne runden \(brukte \d+ ms\)\.""")) } shouldBe true
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
     }
 
     @Test
     fun `gruppe med arbeid logger hvor lang tid kjøringen brukte`() {
-        val (logger, fanger) = loggerMedFanger("varighet-debug-test")
+        val fanger = Loggfanger("varighet-debug-test")
         val executor = GruppertTaskExecutor.startJob(
             runCheckFactory = alltidLeder(),
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "medArbeid", intervall = 20.milliseconds, tasks = nonEmptyListOf(ferdig), initialDelay = 5.milliseconds),
             ),
         )
-        runBlocking {
-            eventually(10.seconds) {
-                fanger.meldinger.any { it.matches(Regex("""Jobben 'medArbeid' brukte \d+ ms\.""")) } shouldBe true
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    fanger.meldinger.any { it.matches(Regex("""Jobben 'medArbeid' brukte \d+ ms\.""")) } shouldBe true
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         fanger.feilmeldinger shouldHaveSize 0
     }
 
     @Test
     fun `kjøring som bruker mer enn loggFeilVedVarighetOver logges som feil, også når den ikke hadde arbeid`() {
-        val (logger, fanger) = loggerMedFanger("varighet-feil-test")
+        val fanger = Loggfanger("varighet-feil-test")
         val treg: suspend (CorrelationId) -> TaskResultat = { _ ->
             delay(50.milliseconds)
             TaskResultat.IngenArbeid
@@ -592,21 +643,24 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             enableDebuggingLogging = false,
             loggFeilVedVarighetOver = 20.milliseconds,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "treg", intervall = 20.milliseconds, tasks = nonEmptyListOf(treg), initialDelay = 5.milliseconds),
             ),
         )
-        runBlocking {
-            eventually(10.seconds) {
-                fanger.feilmeldinger.any {
-                    it.matches(Regex("""Jobben 'treg' brukte \d+ ms, som er mer enn grensen på 20ms\."""))
-                } shouldBe true
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    fanger.feilmeldinger.any {
+                        it.matches(Regex("""Jobben 'treg' brukte \d+ ms, som er mer enn grensen på 20ms\."""))
+                    } shouldBe true
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
     }
 
     @Test
@@ -676,11 +730,15 @@ internal class GruppertTaskExecutorTest {
     fun `bruker isReady-sjekken fra RunCheckFactory`() {
         // Dekker at IsReady faktisk kobles inn (left => hopp over).
         val kjøringer = AtomicInteger(0)
+        val sjekker = AtomicInteger(0)
         val ikkeKlar = RunCheckFactory(
             leaderPodLookup = object : LeaderPodLookup {
                 override fun amITheLeader(localHostName: String) = true.right()
             },
-            isReady = { false },
+            isReady = {
+                sjekker.incrementAndGet()
+                false
+            },
         )
         val executor = GruppertTaskExecutor.startJob(
             runCheckFactory = ikkeKlar,
@@ -699,13 +757,16 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        // Verifiser i sanntid at ingenting kjører siden poden ikke er klar.
-        runBlocking {
-            continually(200.milliseconds) {
-                kjøringer.get() shouldBe 0
+        // Vent til isReady har blitt evaluert flere ganger og stoppet kjøringen.
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    sjekker.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
         kjøringer.get() shouldBe 0
     }
 
@@ -713,8 +774,11 @@ internal class GruppertTaskExecutorTest {
     fun `custom runJobCheck respekteres`() {
         // Sikrer at en eksplisitt runJobCheck-liste brukes.
         val kjøringer = AtomicInteger(0)
+        val sjekker = AtomicInteger(0)
         val nekt = object : RunJobCheck {
-            override fun shouldRun() = JobbSkalIkkeKjøre.IkkeKlar.left()
+            override fun shouldRun() = JobbSkalIkkeKjøre.IkkeKlar.left().also {
+                sjekker.incrementAndGet()
+            }
         }
         val executor = GruppertTaskExecutor.startJob(
             runCheckFactory = alltidLeder(),
@@ -734,19 +798,22 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        // Verifiser i sanntid at ingenting kjører siden runJobCheck nekter.
-        runBlocking {
-            continually(200.milliseconds) {
-                kjøringer.get() shouldBe 0
+        // Vent til runJobCheck har blitt evaluert flere ganger og nektet kjøring.
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    sjekker.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
         kjøringer.get() shouldBe 0
     }
 
     @Test
     fun `timeout i en task feiler bare tasken og løkka fortsetter`() {
-        val (logger, fanger) = loggerMedFanger("timeout-i-task-test")
+        val fanger = Loggfanger("timeout-i-task-test")
         val timeoutKjøringer = AtomicInteger(0)
         val etterpå = AtomicInteger(0)
         val timeout: suspend (CorrelationId) -> TaskResultat = { _ ->
@@ -764,18 +831,21 @@ internal class GruppertTaskExecutorTest {
             mdcCallIdKey = "test",
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
-            logger = logger,
+            logger = fanger,
             grupper = nonEmptyListOf(
                 TaskGruppe(navn = "gruppe", intervall = 20.milliseconds, tasks = nonEmptyListOf(timeout, neste), initialDelay = 5.milliseconds),
             ),
         )
-        runBlocking {
-            eventually(10.seconds) {
-                timeoutKjøringer.get() shouldBeGreaterThanOrEqualTo 3
-                etterpå.get() shouldBeGreaterThanOrEqualTo 3
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    timeoutKjøringer.get() shouldBeGreaterThanOrEqualTo 3
+                    etterpå.get() shouldBeGreaterThanOrEqualTo 3
+                }
             }
+        } finally {
+            executor.stop()
         }
-        executor.stop()
 
         fanger.meldinger.any { it.startsWith("Feil ved kjøring av task i gruppe 'gruppe'") } shouldBe true
     }

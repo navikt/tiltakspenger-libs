@@ -18,33 +18,33 @@ import java.net.URI
  */
 internal class HttpKlientGuardsTest {
     private val uri = URI.create("http://guards.test/ressurs")
-    private val klient = fakeHttpKlient(FakeHttpTransport())
+    private fun klient() = fakeHttpKlient(FakeHttpTransport())
 
     @Test
     fun `String som Json-responstype avvises med pekepinn til rawResponseString`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "getJson<String> støttes ikke: rå respons-tekst finnes alltid i metadata.rawResponseString, og JSON skal deserialiseres til en DTO.",
         ) {
-            klient.getJson<String>(uri)
+            klient().getJson<String>(uri)
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJson<String> støttes ikke: rå respons-tekst finnes alltid i metadata.rawResponseString, og JSON skal deserialiseres til en DTO.",
         ) {
-            klient.postJson<String>(uri, TestRequestDto(id = "a", antall = 1))
+            klient().postJson<String>(uri, TestRequestDto(id = "a", antall = 1))
         }
     }
 
     @Test
     fun `Unit som Json-responstype avvises med pekepinn til UtenSvar-variantene`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>("getJson<Unit> støttes ikke: bruk en UtenSvar-variant når responsen skal ignoreres.") {
-            klient.getJson<Unit>(uri)
+            klient().getJson<Unit>(uri)
         }
     }
 
     @Test
     fun `ByteArray som Json-responstype avvises med pekepinn til pdf-metodene`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>("getJson<ByteArray> støttes ikke: bruk postJsonMotPdf/getPdf for binære responser.") {
-            klient.getJson<ByteArray>(uri)
+            klient().getJson<ByteArray>(uri)
         }
     }
 
@@ -53,10 +53,10 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "postTekst<String> støttes ikke: rå respons-tekst finnes alltid i metadata.rawResponseString, og JSON skal deserialiseres til en DTO.",
         ) {
-            klient.postTekst<String>(uri, tekst = "hei")
+            klient().postTekst<String>(uri, tekst = "hei")
         }
         shouldThrowWithMessage<IllegalArgumentException>("postForm<ByteArray> støttes ikke: bruk postJsonMotPdf/getPdf for binære responser.") {
-            klient.postForm<ByteArray>(uri, felter = listOf("a" to "1"))
+            klient().postForm<ByteArray>(uri, felter = listOf("a" to "1"))
         }
     }
 
@@ -66,17 +66,17 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "postMultipart kan ikke godta status 204 — den har per RFC 9110 ingen body. Bruk postMultipart<Unit> når bodyen skal ignoreres.",
         ) {
-            klient.postMultipart<TestResponseDto>(uri, MultipartDeler(MultipartDel("file0", "cv.pdf", "application/pdf", byteArrayOf(1))), godta = Statusregel.Eksakt(204))
+            klient().postMultipart<TestResponseDto>(uri, MultipartDeler(MultipartDel("file0", "cv.pdf", "application/pdf", byteArrayOf(1))), godta = Statusregel.Eksakt(204))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "postTekst kan ikke godta status 205 — den har per RFC 9110 ingen body. Bruk postTekst<Unit> når bodyen skal ignoreres.",
         ) {
-            klient.postTekst<TestResponseDto>(uri, tekst = "hei", godta = Statusregel.Eksakt(205))
+            klient().postTekst<TestResponseDto>(uri, tekst = "hei", godta = Statusregel.Eksakt(205))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "postForm kan ikke godta status 204 — den har per RFC 9110 ingen body. Bruk postForm<Unit> når bodyen skal ignoreres.",
         ) {
-            klient.postForm<TestResponseDto>(uri, felter = listOf("a" to "1"), godta = Statusregel.Eksakt(200, 204))
+            klient().postForm<TestResponseDto>(uri, felter = listOf("a" to "1"), godta = Statusregel.Eksakt(200, 204))
         }
     }
 
@@ -98,7 +98,7 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJson med String-body er tvetydig: bruk SerialisertJson for ferdig JSON, eller postTekst for rå tekst.",
         ) {
-            klient.postJson<TestResponseDto>(uri, body = """{"ferdig":"json"}""")
+            klient().postJson<TestResponseDto>(uri, body = """{"ferdig":"json"}""")
         }
     }
 
@@ -107,7 +107,7 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJson med ByteArray-body støttes ikke — meld behovet i libs hvis et endepunkt trenger rå bytes.",
         ) {
-            klient.postJsonUtenSvar(uri, body = byteArrayOf(1, 2, 3))
+            klient().postJsonUtenSvar(uri, body = byteArrayOf(1, 2, 3))
         }
     }
 
@@ -116,12 +116,12 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJson kan ikke godta status 204 — den har per RFC 9110 ingen body. Bruk postJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.",
         ) {
-            klient.postJson<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 204))
+            klient().postJson<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 204))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "getJson kan ikke godta status 205 — den har per RFC 9110 ingen body. Bruk getJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.",
         ) {
-            klient.getJson<TestResponseDto>(uri, godta = Statusregel.Eksakt(205))
+            klient().getJson<TestResponseDto>(uri, godta = Statusregel.Eksakt(205))
         }
     }
 
@@ -131,24 +131,24 @@ internal class HttpKlientGuardsTest {
         shouldThrowWithMessage<IllegalArgumentException>(
             "getJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
         ) {
-            klient.getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = setOf(404), godta = Statusregel.Eksakt(200, 204))
+            klient().getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = setOf(404), godta = Statusregel.Eksakt(200, 204))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJsonEllerNull kan ikke godta status 205 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
         ) {
-            klient.postJsonEllerNull<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 205))
+            klient().postJsonEllerNull<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 205))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
             "postJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
         ) {
-            klient.postJsonEllerNull<TestResponseDto>(uri, SerialisertJson("""{"id":"a"}"""), godta = Statusregel.Eksakt(200, 204))
+            klient().postJsonEllerNull<TestResponseDto>(uri, SerialisertJson("""{"id":"a"}"""), godta = Statusregel.Eksakt(200, 204))
         }
     }
 
     @Test
     fun `tom nullVedStatus avvises med pekepinn til metoden uten EllerNull`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>("nullVedStatus kan ikke være tom — bruk metoden uten EllerNull i stedet.") {
-            klient.getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = emptySet())
+            klient().getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = emptySet())
         }
     }
 }

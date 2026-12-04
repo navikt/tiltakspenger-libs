@@ -46,23 +46,27 @@ class TestDatabaseManagerTest {
 
     @Test
     fun `parallel and isolated schemas are independent`() {
+        val parallelValue = "parallel_${System.nanoTime()}"
+        val isolatedValue = "isolated_${System.nanoTime()}"
+
         // Insert a row in parallel schema
-        insertRow(manager.dataSource(runIsolated = false), "parallel_value")
-
-        // It should not be visible in the isolated schema
-        val isolatedRows = readRows(manager.dataSource(runIsolated = true))
-        isolatedRows.none { it == "parallel_value" } shouldBe true
-
-        // Insert in isolated schema
-        manager.withMigratedDb(runIsolated = true) { _, _, _ ->
-            insertRow(manager.dataSource(runIsolated = true), "isolated_value")
-            val rows = readRows(manager.dataSource(runIsolated = true))
-            rows.any { it == "isolated_value" } shouldBe true
+        manager.withMigratedDb { _, _, _ ->
+            insertRow(manager.dataSource(runIsolated = false), parallelValue)
         }
 
-        // isolated_value should not be visible in parallel
+        // Verify inside the isolated lock that parallel data is not visible, and insert isolated data
+        manager.withMigratedDb(runIsolated = true) { _, _, _ ->
+            val isolatedRowsBefore = readRows(manager.dataSource(runIsolated = true))
+            isolatedRowsBefore.none { it == parallelValue } shouldBe true
+
+            insertRow(manager.dataSource(runIsolated = true), isolatedValue)
+            val rows = readRows(manager.dataSource(runIsolated = true))
+            rows.any { it == isolatedValue } shouldBe true
+        }
+
+        // isolatedValue should not be visible in parallel
         val parallelRows = readRows(manager.dataSource(runIsolated = false))
-        parallelRows.none { it == "isolated_value" } shouldBe true
+        parallelRows.none { it == isolatedValue } shouldBe true
     }
 
     // -------------------------------------------------------

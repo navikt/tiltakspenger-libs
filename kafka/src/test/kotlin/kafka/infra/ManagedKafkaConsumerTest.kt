@@ -1,83 +1,100 @@
 package no.nav.tiltakspenger.libs.kafka.infra
 
+import io.github.oshai.kotlinlogging.KLogger
+import io.github.oshai.kotlinlogging.KLoggingEventBuilder
+import io.github.oshai.kotlinlogging.KotlinLogging
+import io.github.oshai.kotlinlogging.Level
+import io.github.oshai.kotlinlogging.Marker
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
-import no.nav.tiltakspenger.libs.kafka.test.SingletonKafkaProvider
-import org.apache.kafka.clients.admin.NewTopic
-import org.apache.kafka.clients.consumer.ConsumerConfig
-import org.apache.kafka.clients.producer.KafkaProducer
-import org.apache.kafka.clients.producer.ProducerConfig
-import org.apache.kafka.clients.producer.ProducerRecord
-import org.apache.kafka.clients.producer.RecordMetadata
+import no.nav.tiltakspenger.libs.common.fixedClock
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.header.internals.RecordHeader
-import org.apache.kafka.common.serialization.ByteArrayDeserializer
-import org.apache.kafka.common.serialization.ByteArraySerializer
-import org.apache.kafka.common.serialization.IntegerDeserializer
-import org.apache.kafka.common.serialization.IntegerSerializer
 import org.apache.kafka.common.serialization.StringDeserializer
-import org.apache.kafka.common.serialization.StringSerializer
-import org.apache.kafka.common.serialization.UUIDDeserializer
-import org.apache.kafka.common.serialization.UUIDSerializer
 import org.junit.jupiter.api.Test
-import java.time.Clock
 import java.time.Duration
-import java.util.Properties
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 class ManagedKafkaConsumerTest {
 
-    /**
-     * Hver test får eget topic og egen consumer-gruppe.
-     * Deler testene dem, kan en test arve ukommitterte meldinger fra en annen, og da avhenger utfallet av rekkefølge og timing.
-     */
     private fun nyttTopic() = "test.topic-${UUID.randomUUID()}"
-    private val clock = Clock.systemUTC()
     private fun nyttMeterRegistry() = SimpleMeterRegistry()
 
-    /** Fast poll + backoff settings for tests to avoid unnecessary waiting. */
-    private val testPollDuration = Duration.ofMillis(100)
+    private val testLogger = KotlinLogging.logger {}
+    private val testPollDuration = Duration.ofMillis(20)
+    private val testShutdownTimeout = Duration.ofSeconds(10)
     private val testBaseBackoffDelayMillis = 1L
     private val testInitialBackoffDelayMillis = 1L
 
-    private fun stringConsumerConfig() = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
-        .consumerConfig(
-            keyDeserializer = StringDeserializer(),
-            valueDeserializer = StringDeserializer(),
-            groupId = "test-consumer-${UUID.randomUUID()}",
-        )
+    /** Trådsikker in-memory logger per test uten delt global tilstand. */
+    private class Loggfanger(
+        override val name: String,
+    ) : KLogger {
+        val meldinger = ConcurrentLinkedQueue<String>()
+        val advarsler = ConcurrentLinkedQueue<String>()
 
-    private fun intConsumerConfig() = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
-        .consumerConfig(
-            keyDeserializer = IntegerDeserializer(),
-            valueDeserializer = IntegerDeserializer(),
-            groupId = "test-consumer-${UUID.randomUUID()}",
-        )
+        override fun isLoggingEnabledFor(level: Level, marker: Marker?): Boolean = true
+
+        override fun at(level: Level, marker: Marker?, block: KLoggingEventBuilder.() -> Unit) {
+            val hendelse = KLoggingEventBuilder().apply(block)
+            val melding = hendelse.message ?: return
+            meldinger.add(melding)
+            if (level == Level.WARN) advarsler.add(melding)
+        }
+    }
+
+    private fun <K, V> lagConsumer(
+        topic: String,
+        fake: FakeKafkaConsumer<K, V>,
+        kanLoggeKey: Boolean = true,
+        pollDuration: Duration = testPollDuration,
+        shutdownTimeout: Duration = testShutdownTimeout,
+        baseBackoffDelayMillis: Long = testBaseBackoffDelayMillis,
+        initialBackoffDelayMillis: Long = testInitialBackoffDelayMillis,
+        log: KLogger? = testLogger,
+        onRecordsPolled: (Int) -> Unit = {},
+        consumeRecord: (suspend (record: ConsumerRecord<K, V>) -> Unit)? = null,
+        consume: suspend (key: K, value: V) -> Unit = ManagedKafkaConsumer.standardConsume(),
+    ): ManagedKafkaConsumer<K, V> = ManagedKafkaConsumer(
+        topic = topic,
+        consumerFactory = { fake },
+        pollDuration = pollDuration,
+        shutdownTimeout = shutdownTimeout,
+        kanLoggeKey = kanLoggeKey,
+        baseBackoffDelayMillis = baseBackoffDelayMillis,
+        initialBackoffDelayMillis = initialBackoffDelayMillis,
+        log = log,
+        onRecordsPolled = onRecordsPolled,
+        clock = fixedClock,
+        meterRegistry = nyttMeterRegistry(),
+        consumeRecord = consumeRecord,
+        consume = consume,
+    )
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer record med String, String`() {
         val topic = nyttTopic()
         val key = "key"
         val value = "value"
-        val cache = mutableMapOf<String, String>()
-        produceStringString(ProducerRecord(topic, key, value))
+        val cache = ConcurrentHashMap<String, String>()
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = key, value = value)
+        }
 
-        val consumer = ManagedKafkaConsumer(
-            topic = topic,
-            config = stringConsumerConfig(),
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { k: String, v: String ->
+        val consumer = lagConsumer(topic = topic, fake = fake) { k, v ->
             cache[k] = v
         }
         consumer.run()
@@ -91,25 +108,50 @@ class ManagedKafkaConsumerTest {
         } finally {
             consumer.stop()
         }
+        fake.erLukket shouldBe true
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - fungerer med null som logger`() {
+        val topic = nyttTopic()
+        val cache = ConcurrentHashMap<String, String>()
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(topic = topic, fake = fake, log = null) { k, v ->
+            cache[k] = v
+        }
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    cache["key"] shouldBe "value"
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
     }
 
     @Test
     fun `ManagedKafkaConsumer - consumeRecord får med headerne`() {
         val topic = nyttTopic()
         val key = "header-key"
-        val cache = mutableMapOf<String, String>()
-        produceStringString(ProducerRecord(topic, null, key, "value", listOf(RecordHeader("fagsystem", "TILTAKSPENGER".toByteArray()))))
+        val cache = ConcurrentHashMap<String, String>()
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(
+                topic = topic,
+                key = key,
+                value = "value",
+                headers = listOf(RecordHeader("fagsystem", "TILTAKSPENGER".toByteArray())),
+            )
+        }
 
-        val consumer = ManagedKafkaConsumer<String, String>(
-            kanLoggeKey = true,
+        val consumer = lagConsumer(
             topic = topic,
-            config = stringConsumerConfig(),
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
+            fake = fake,
             consumeRecord = { cache[it.key()] = String(it.headers().lastHeader("fagsystem").value()) },
         )
         consumer.run()
@@ -127,30 +169,15 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer record med UUID, ByteArray`() {
+        val topic = nyttTopic()
         val key = UUID.randomUUID()
         val value = "value".toByteArray()
-        val cache = mutableMapOf<UUID, ByteArray>()
-        val uuidTopic = "uuid.topic"
-        produceUUIDByteArray(ProducerRecord(uuidTopic, key, value))
+        val cache = ConcurrentHashMap<UUID, ByteArray>()
+        val fake = FakeKafkaConsumer<UUID, ByteArray>().apply {
+            leggTil(topic = topic, key = key, value = value)
+        }
 
-        val config = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
-            .consumerConfig(
-                keyDeserializer = UUIDDeserializer(),
-                valueDeserializer = ByteArrayDeserializer(),
-                groupId = "test-consumer-${UUID.randomUUID()}",
-            )
-
-        val consumer = ManagedKafkaConsumer(
-            topic = uuidTopic,
-            config = config,
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { k: UUID, v: ByteArray ->
+        val consumer = lagConsumer(topic = topic, fake = fake) { k, v ->
             cache[k] = v
         }
         consumer.run()
@@ -169,24 +196,13 @@ class ManagedKafkaConsumerTest {
     @Test
     fun `ManagedKafkaConsumer - prøver å konsumere melding på nytt hvis noe feiler`() {
         val topic = nyttTopic()
-        val key = "key"
-        val value = "value"
-        var antallGangerKallt = 0
+        val antallGangerKalt = AtomicInteger(0)
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
 
-        produceStringString(ProducerRecord(topic, key, value))
-
-        val consumer = ManagedKafkaConsumer<String, String>(
-            kanLoggeKey = true,
-            topic = topic,
-            config = stringConsumerConfig(),
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { _, _ ->
-            antallGangerKallt++
+        val consumer = lagConsumer(topic = topic, fake = fake) { _, _ ->
+            antallGangerKalt.incrementAndGet()
             error("skal feile noen ganger")
         }
         consumer.run()
@@ -194,8 +210,8 @@ class ManagedKafkaConsumerTest {
         try {
             runBlocking {
                 eventually(EVENTUALLY_GRENSE) {
-                    (antallGangerKallt >= 2) shouldBe true
-                    consumer.status.retries shouldBe antallGangerKallt
+                    (antallGangerKalt.get() >= 2) shouldBe true
+                    consumer.status.retries shouldBe antallGangerKalt.get()
                 }
             }
         } finally {
@@ -205,28 +221,14 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer mange meldinger med feil og flere partisjoner`() {
-        val intTopic = NewTopic("int.topic-1", 4, 1)
-        SingletonKafkaProvider.adminClient
-            .createTopics(listOf(intTopic))
-            .all()
-            .get()
-
+        val topic = nyttTopic()
         val data = (1..30).toList()
-        val consumed = mutableListOf<Int>()
-        val failures = mutableListOf(7, 22, 22)
-        val consumer = ManagedKafkaConsumer<Int, Int>(
-            kanLoggeKey = true,
-            topic = intTopic.name(),
-            config = intConsumerConfig(),
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { k, _ ->
-            if (k in failures) {
-                failures.remove(k)
+        val consumed = CopyOnWriteArrayList<Int>()
+        val failures = CopyOnWriteArrayList(listOf(7, 22, 22))
+        val fake = FakeKafkaConsumer<Int, Int>(maxPollRecords = 1)
+
+        val consumer = lagConsumer(topic = topic, fake = fake) { k, _ ->
+            if (failures.remove(k)) {
                 error("Skal feile på $k")
             }
             consumed.add(k)
@@ -234,15 +236,15 @@ class ManagedKafkaConsumerTest {
 
         consumer.start()
         data.forEach {
-            val partition = (0..3).random()
-            produceIntInt(ProducerRecord(intTopic.name(), partition, it, it))
+            val partition = it % 4
+            fake.leggTil(topic = topic, key = it, value = it, partition = partition)
         }
 
         try {
             runBlocking {
-                eventually(10.seconds) {
-                    // hvis vi leser flere meldinger av gangen vil antall konsumerte meldinger være større enn antall produserte meldinger.
-                    // Så lenge MAX_POLL_RECORDS=1 i consumerconfig skal disse være like.
+                eventually(EVENTUALLY_GRENSE) {
+                    // Hvis vi leser flere meldinger av gangen vil antall konsumerte meldinger være større enn antall produserte meldinger.
+                    // Så lenge MAX_POLL_RECORDS er 1 skal disse være like.
                     consumed.size shouldBe data.size
                     consumed.toSet().size shouldBe data.size
                 }
@@ -254,31 +256,17 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer mange meldinger med samme key i riktig rekkefølge`() {
-        val intTopic = NewTopic("int.topic-2", 4, 1)
-        SingletonKafkaProvider.adminClient
-            .createTopics(listOf(intTopic))
-            .all()
-            .get()
-
+        val topic = nyttTopic()
         val keys = (1..10).toList()
         val firstValue = 1
         val lastValue = 2
         val data = keys.map { Pair(it, firstValue) } + keys.map { Pair(it, lastValue) }
-        val consumed = mutableMapOf<Int, Int>()
-        val failures = mutableListOf(7)
-        val consumer = ManagedKafkaConsumer<Int, Int>(
-            kanLoggeKey = true,
-            topic = intTopic.name(),
-            config = intConsumerConfig(),
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { k, v ->
-            if (k in failures) {
-                failures.remove(k)
+        val consumed = ConcurrentHashMap<Int, Int>()
+        val failures = CopyOnWriteArrayList(listOf(7))
+        val fake = FakeKafkaConsumer<Int, Int>(maxPollRecords = 1)
+
+        val consumer = lagConsumer(topic = topic, fake = fake) { k, v ->
+            if (failures.remove(k)) {
                 error("Skal feile på $k")
             }
             if (v == lastValue) {
@@ -288,15 +276,15 @@ class ManagedKafkaConsumerTest {
         }
 
         consumer.start()
-
         data.forEach {
-            val partition = it.first % intTopic.numPartitions()
-            produceIntInt(ProducerRecord(intTopic.name(), partition, it.first, it.second))
+            val partition = it.first % 4
+            fake.leggTil(topic = topic, key = it.first, value = it.second, partition = partition)
         }
 
         try {
             runBlocking {
-                eventually(10.seconds) {
+                eventually(EVENTUALLY_GRENSE) {
+                    consumed.size shouldBe keys.size
                     consumed.values.toSet() shouldBe setOf(lastValue)
                 }
             }
@@ -307,39 +295,24 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - konsumerer flere meldinger per poll når MAX_POLL_RECORDS over 1`() {
-        val intTopic = NewTopic("int.topic-3", 4, 1)
-        SingletonKafkaProvider.adminClient
-            .createTopics(listOf(intTopic))
-            .all()
-            .get()
-
+        val topic = nyttTopic()
         val maxPollRecords = 100
         val antallMeldinger = 500
         val data = (1..antallMeldinger).toList()
-        val consumed = mutableListOf<Int>()
-        val pollBatchSizes = mutableListOf<Int>()
+        val consumed = CopyOnWriteArrayList<Int>()
+        val pollBatchSizes = CopyOnWriteArrayList<Int>()
+        val fake = FakeKafkaConsumer<Int, Int>(maxPollRecords = maxPollRecords)
 
-        val configWithHigherMaxPoll = intConsumerConfig() + mapOf(
-            ConsumerConfig.MAX_POLL_RECORDS_CONFIG to maxPollRecords,
-        )
-
-        // produser meldingene før konsumenten starter, slik at de samles opp og en enkelt poll kan returnere flere
+        // Legg inn meldingene før konsumenten starter, slik at de samles opp og en enkelt poll returnerer flere.
         data.forEach {
-            val partition = (0..3).random()
-            produceIntInt(ProducerRecord(intTopic.name(), partition, it, it))
+            val partition = it % 4
+            fake.leggTil(topic = topic, key = it, value = it, partition = partition)
         }
 
-        val consumer = ManagedKafkaConsumer<Int, Int>(
-            kanLoggeKey = true,
-            topic = intTopic.name(),
-            config = configWithHigherMaxPoll,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
             onRecordsPolled = { count -> if (count > 0) pollBatchSizes.add(count) },
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
         ) { k, _ ->
             consumed.add(k)
         }
@@ -348,10 +321,10 @@ class ManagedKafkaConsumerTest {
 
         try {
             runBlocking {
-                eventually(10.seconds) {
+                eventually(EVENTUALLY_GRENSE) {
                     consumed.size shouldBe data.size
                     consumed.toSet() shouldBe data.toSet()
-                    // verifiser at minst én poll faktisk returnerte mer enn 1 record, og at vi aldri overskrider grensen
+                    // Verifiser at minst én poll faktisk returnerte mer enn 1 record, og at vi aldri overskrider grensen.
                     (pollBatchSizes.max() > 1) shouldBe true
                     (pollBatchSizes.max() <= maxPollRecords) shouldBe true
                 }
@@ -362,19 +335,51 @@ class ManagedKafkaConsumerTest {
     }
 
     @Test
+    fun `ManagedKafkaConsumer - seekToBatchStart spoler tilbake alle partisjoner ved feil midt i en batch`() {
+        val topic = nyttTopic()
+        val feiletFørste = AtomicBoolean(false)
+        val sett = CopyOnWriteArrayList<Int>()
+        val ferdige = CopyOnWriteArrayList<Int>()
+        val fake = FakeKafkaConsumer<Int, Int>(maxPollRecords = 4).apply {
+            leggTil(topic = topic, key = 1, value = 1, partition = 0)
+            leggTil(topic = topic, key = 2, value = 2, partition = 0)
+            leggTil(topic = topic, key = 3, value = 3, partition = 1)
+            leggTil(topic = topic, key = 4, value = 4, partition = 1)
+        }
+
+        val consumer = lagConsumer(topic = topic, fake = fake) { k, _ ->
+            sett.add(k)
+            if (k == 3 && feiletFørste.compareAndSet(false, true)) {
+                error("feil midt i batchen")
+            }
+            ferdige.add(k)
+        }
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    fake.committedOffsets() shouldBe mapOf(
+                        TopicPartition(topic, 0) to 2L,
+                        TopicPartition(topic, 1) to 2L,
+                    )
+                }
+            }
+            ferdige.toSet() shouldBe setOf(1, 2, 3, 4)
+            sett.count { it == 1 } shouldBe 2
+            sett.count { it == 2 } shouldBe 2
+            sett.count { it == 3 } shouldBe 2
+            sett.count { it == 4 } shouldBe 1
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    @Test
     fun `ManagedKafkaConsumer - run er idempotent`() {
         val topic = nyttTopic()
-        val consumer = ManagedKafkaConsumer(
-            topic = topic,
-            config = stringConsumerConfig(),
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { _: String, _: String -> }
+        val fake = FakeKafkaConsumer<String, String>()
+        val consumer = lagConsumer(topic = topic, fake = fake) { _, _ -> }
 
         try {
             val firstJob = consumer.run()
@@ -388,145 +393,325 @@ class ManagedKafkaConsumerTest {
 
     @Test
     fun `ManagedKafkaConsumer - stop venter på at pågående prosessering blir ferdig`() {
-        val key = "key"
-        val value = "value"
-        val topic = "graceful.stop.topic"
-        produceStringString(ProducerRecord(topic, key, value))
+        val topic = nyttTopic()
+        val behandlingStartet = CountDownLatch(1)
+        val wakeupKalt = CountDownLatch(1)
+        val tillatFullføring = CompletableDeferred<Unit>()
+        val behandlingFullført = AtomicBoolean(false)
+        val fake = FakeKafkaConsumer<String, String>(
+            påWakeup = { wakeupKalt.countDown() },
+        ).apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
 
-        val config = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
-            .consumerConfig(
-                keyDeserializer = StringDeserializer(),
-                valueDeserializer = StringDeserializer(),
-                groupId = "test-consumer-${UUID.randomUUID()}",
-            )
-
-        var processingStarted = false
-        var processingFinished = false
-        val consumer = ManagedKafkaConsumer(
-            topic = topic,
-            config = config,
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { _: String, _: String ->
-            processingStarted = true
-            // Simuler litt arbeid som må få fullføre selv om stop() kalles underveis.
-            delay(500)
-            processingFinished = true
+        val consumer = lagConsumer(topic = topic, fake = fake) { _, _ ->
+            behandlingStartet.countDown()
+            tillatFullføring.await()
+            behandlingFullført.set(true)
         }
         consumer.run()
 
-        runBlocking {
-            eventually(EVENTUALLY_GRENSE) {
-                processingStarted shouldBe true
-            }
-        }
-        // stop() skal blokkere til den pågående prosesseringen er ferdig.
-        consumer.stop()
-        processingFinished shouldBe true
+        behandlingStartet.await(5, TimeUnit.SECONDS) shouldBe true
+
+        val stopTråd = Thread { consumer.stop() }
+        stopTråd.start()
+        wakeupKalt.await(5, TimeUnit.SECONDS) shouldBe true
+        behandlingFullført.get() shouldBe false
+
+        tillatFullføring.complete(Unit)
+        stopTråd.join(5_000)
+
+        stopTråd.isAlive shouldBe false
+        behandlingFullført.get() shouldBe true
     }
 
     @Test
     fun `ManagedKafkaConsumer - record under behandling når stop kalles blir committet`() {
-        val topic = "stop.commit.topic"
-        val groupId = "test-consumer-${UUID.randomUUID()}"
-        produceStringString(ProducerRecord(topic, "key", "value"))
+        val topic = nyttTopic()
+        val behandlingStartet = CountDownLatch(1)
+        val wakeupKalt = CountDownLatch(1)
+        val tillatFullføring = CompletableDeferred<Unit>()
+        val førsteFake = FakeKafkaConsumer<String, String>(
+            påWakeup = { wakeupKalt.countDown() },
+        ).apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
 
-        val config = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost())
-            .consumerConfig(
-                keyDeserializer = StringDeserializer(),
-                valueDeserializer = StringDeserializer(),
-                groupId = groupId,
-            )
-
-        val behandlingStartet = AtomicBoolean(false)
-        val førsteConsumer = ManagedKafkaConsumer(
-            topic = topic,
-            config = config,
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { _: String, _: String ->
-            behandlingStartet.set(true)
-            delay(500)
+        val førsteConsumer = lagConsumer(topic = topic, fake = førsteFake) { _, _ ->
+            behandlingStartet.countDown()
+            tillatFullføring.await()
         }
         førsteConsumer.run()
-        runBlocking { eventually(EVENTUALLY_GRENSE) { behandlingStartet.get() shouldBe true } }
 
-        // stop() kalles midt i behandlingen; recorden skal likevel committes.
-        førsteConsumer.stop()
+        behandlingStartet.await(5, TimeUnit.SECONDS) shouldBe true
 
-        // En ny consumer i samme gruppe skal ikke få recorden på nytt.
+        // stop() kalles midt i behandlingen slik at sticky wakeup treffer første commitSync(), og andre commitSync() committer batchen.
+        val stopTråd = Thread { førsteConsumer.stop() }
+        stopTråd.start()
+        wakeupKalt.await(5, TimeUnit.SECONDS) shouldBe true
+
+        tillatFullføring.complete(Unit)
+        stopTråd.join(5_000)
+
+        stopTråd.isAlive shouldBe false
+        førsteFake.committedOffsets() shouldBe mapOf(TopicPartition(topic, 0) to 1L)
+
+        // En ny consumer som overtar fra committete offsets skal ikke få recorden på nytt.
         val reprosessert = AtomicInteger(0)
-        val andreConsumer = ManagedKafkaConsumer(
+        val antallPolls = AtomicInteger(0)
+        val andreFake = FakeKafkaConsumer<String, String>(
+            initialOffsets = førsteFake.committedOffsets(),
+        ).apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+        val andreConsumer = lagConsumer(
             topic = topic,
-            config = config,
-            kanLoggeKey = true,
-            pollDuration = testPollDuration,
-            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
-            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
-            log = null,
-            clock = clock,
-            meterRegistry = nyttMeterRegistry(),
-        ) { _: String, _: String ->
+            fake = andreFake,
+            onRecordsPolled = { antallPolls.incrementAndGet() },
+        ) { _, _ ->
             reprosessert.incrementAndGet()
         }
         andreConsumer.run()
+
         try {
             runBlocking {
-                // Gi consumeren tid til å bli med i gruppen og polle flere ganger.
-                delay(3000)
+                eventually(EVENTUALLY_GRENSE) {
+                    antallPolls.get() shouldBeGreaterThanOrEqualTo 2
+                }
             }
             reprosessert.get() shouldBe 0
         } finally {
             andreConsumer.stop()
         }
     }
-}
 
-private fun produceIntInt(record: ProducerRecord<Int, Int>): RecordMetadata {
-    KafkaProducer<Int, Int>(
-        Properties().apply {
-            put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, SingletonKafkaProvider.getHost())
-            put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, IntegerSerializer::class.java)
-            put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, IntegerSerializer::class.java)
-        },
-    ).use { producer ->
-        return producer.send(record).get()
+    @Test
+    fun `ManagedKafkaConsumer - kanLoggeKey false håndterer både suksess og feil`() {
+        val topic = nyttTopic()
+        val feiletFørste = AtomicBoolean(false)
+        val konsumert = AtomicBoolean(false)
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "sensitiv-key", value = "value")
+        }
+
+        val consumer = lagConsumer(topic = topic, fake = fake, kanLoggeKey = false) { _, _ ->
+            if (feiletFørste.compareAndSet(false, true)) {
+                error("feiler første gang")
+            }
+            konsumert.set(true)
+        }
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    konsumert.get() shouldBe true
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
     }
-}
 
-private fun produceStringString(record: ProducerRecord<String, String>): RecordMetadata {
-    KafkaProducer<String, String>(
-        Properties().apply {
-            put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, SingletonKafkaProvider.getHost())
-            put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer::class.java)
-            put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer::class.java)
-        },
-    ).use { producer ->
-        return producer.send(record).get()
+    @Test
+    fun `ManagedKafkaConsumer - stop før run returnerer uten feil`() {
+        val consumer = lagConsumer(topic = nyttTopic(), fake = FakeKafkaConsumer<String, String>()) { _, _ -> }
+
+        consumer.stop()
     }
-}
 
-private fun produceUUIDByteArray(record: ProducerRecord<UUID, ByteArray>): RecordMetadata {
-    KafkaProducer<UUID, ByteArray>(
-        Properties().apply {
-            put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, SingletonKafkaProvider.getHost())
-            put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, UUIDSerializer::class.java)
-            put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer::class.java)
-        },
-    ).use { producer ->
-        return producer.send(record).get()
+    @Test
+    fun `ManagedKafkaConsumer - stop fullfører selv om wakeup kaster`() {
+        val topic = nyttTopic()
+        val antallPolls = AtomicInteger(0)
+        val fake = FakeKafkaConsumer<String, String>(
+            wakeupFeil = { IllegalStateException("wakeup feilet") },
+        )
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
+            onRecordsPolled = { antallPolls.incrementAndGet() },
+        ) { _, _ -> }
+        consumer.run()
+
+        runBlocking {
+            eventually(EVENTUALLY_GRENSE) {
+                antallPolls.get() shouldBeGreaterThanOrEqualTo 1
+            }
+        }
+        consumer.stop()
+
+        fake.erLukket shouldBe true
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - stop avbryter coroutinen når behandling overskrider shutdownTimeout`() {
+        val topic = nyttTopic()
+        val behandlingStartet = CountDownLatch(1)
+        val blokkert = CompletableDeferred<Unit>()
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
+            shutdownTimeout = Duration.ofMillis(30),
+        ) { _, _ ->
+            behandlingStartet.countDown()
+            blokkert.await()
+        }
+        val jobb = consumer.run()
+
+        behandlingStartet.await(5, TimeUnit.SECONDS) shouldBe true
+        consumer.stop()
+
+        runBlocking {
+            eventually(EVENTUALLY_GRENSE) {
+                jobb.isCompleted shouldBe true
+            }
+        }
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - stop avbryter under pågående backoff`() {
+        val topic = nyttTopic()
+        val fanger = Loggfanger("backoff-stopp-test")
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
+            shutdownTimeout = Duration.ofSeconds(2),
+            initialBackoffDelayMillis = 30_000L,
+            baseBackoffDelayMillis = 1_000L,
+            log = fanger,
+        ) { _, _ ->
+            error("utløs lang backoff")
+        }
+        consumer.run()
+
+        runBlocking {
+            eventually(EVENTUALLY_GRENSE) {
+                fanger.meldinger.any { "delaying " in it } shouldBe true
+            }
+        }
+
+        consumer.stop()
+
+        fake.erLukket shouldBe true
+        fanger.advarsler.any { "stoppet ikke innen" in it } shouldBe false
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - feil i poll gir backoff som nullstilles etter vellykket tom poll`() {
+        val topic = nyttTopic()
+        val skalFeile = AtomicBoolean(true)
+        val antallPolls = AtomicInteger(0)
+        val fake = FakeKafkaConsumer<String, String>(
+            pollFeil = {
+                if (skalFeile.compareAndSet(true, false)) {
+                    RuntimeException("midlertidig pollfeil")
+                } else {
+                    null
+                }
+            },
+        )
+
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
+            onRecordsPolled = { antallPolls.incrementAndGet() },
+        ) { _, _ -> }
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    skalFeile.get() shouldBe false
+                    antallPolls.get() shouldBeGreaterThanOrEqualTo 1
+                    consumer.status.isFailure shouldBe false
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - WakeupException som bobler ut fra commit avslutter loopen rent`() {
+        val topic = nyttTopic()
+        val fake = FakeKafkaConsumer<String, String>(
+            ekstraWakeupVedCommit = 2,
+        ).apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(topic = topic, fake = fake) { _, _ -> }
+        val jobb = consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    jobb.isCompleted shouldBe true
+                }
+            }
+            fake.erLukket shouldBe true
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - standard consume feiler når verken consume eller consumeRecord er oppgitt`() {
+        val topic = nyttTopic()
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(topic = topic, fake = fake)
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    consumer.status.retries shouldBeGreaterThanOrEqualTo 1
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - offentlig konstruktør med tomt topic fanger subscribe-feil i consumeLoop`() {
+        val config = KafkaConfig(kafkaBrokers = "localhost:1").consumerConfig(
+            keyDeserializer = StringDeserializer(),
+            valueDeserializer = StringDeserializer(),
+            groupId = "test-gruppe-${UUID.randomUUID()}",
+        )
+        val consumer = ManagedKafkaConsumer<String, String>(
+            topic = "",
+            config = config,
+            kanLoggeKey = true,
+            clock = fixedClock,
+            meterRegistry = nyttMeterRegistry(),
+        )
+        val jobb = consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    jobb.isCompleted shouldBe true
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
     }
 }
 
 /** Uten eksplisitt grense venter kotest sin `eventually` uendelig lenge, og da henger bygget i stedet for å feile. */
-private val EVENTUALLY_GRENSE = 30.seconds
+private val EVENTUALLY_GRENSE = 10.seconds

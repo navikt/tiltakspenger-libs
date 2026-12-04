@@ -18,8 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
-import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -551,14 +551,16 @@ class OppstartTest {
 
     @Test
     fun `startKtorServer starter en ekte server som svarer på helse-endepunkter og stoppes rent`() {
-        val port = ServerSocket(0).use { it.localPort }
         val serverKlar = CountDownLatch(1)
         val appRef = AtomicReference<Application?>(null)
 
         val serverTråd = Thread {
             startKtorServer(
                 log = log,
-                port = port,
+                port = 0,
+                host = "127.0.0.1",
+                shutdownGracePeriodMillis = 0,
+                shutdownTimeoutMillis = 500,
             ) { _ ->
                 appRef.set(this)
                 routing { healthRoutes(erKlar = { true }) }
@@ -570,10 +572,11 @@ class OppstartTest {
 
         try {
             serverKlar.await(ventetimeoutMs, TimeUnit.MILLISECONDS) shouldBe true
+            val port = runBlocking { appRef.get()!!.engine.resolvedConnectors().first().port }
 
             val klient = HttpClient.newHttpClient()
             val svar = klient.send(
-                HttpRequest.newBuilder(URI("http://localhost:$port/isalive")).build(),
+                HttpRequest.newBuilder(URI("http://127.0.0.1:$port/isalive")).build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
             svar.statusCode() shouldBe 200
@@ -582,6 +585,19 @@ class OppstartTest {
             // Stopper den ekte serveren slik at server.start(wait = true) returnerer og tråden avsluttes.
             appRef.get()?.engine?.stop(0, 500)
             serverTråd.join(ventetimeoutMs)
+        }
+    }
+
+    @Test
+    fun `startKtorServer med standardparametere kaster videre feil fra module`() {
+        // Utelater host og shutdown*-parametrene for å dekke standardverdiene uten å vente på nedstengning.
+        shouldThrow<IllegalStateException> {
+            startKtorServer(
+                log = log,
+                port = 0,
+            ) { _ ->
+                error("feil under moduloppsett")
+            }
         }
     }
 

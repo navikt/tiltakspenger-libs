@@ -3,6 +3,7 @@ package no.nav.tiltakspenger.libs.kafka.infra
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.clients.producer.Producer as ApacheKafkaProducer
 
 /**
  * Produsent som logger metadata for hver melding.
@@ -15,16 +16,25 @@ import org.apache.kafka.clients.producer.ProducerRecord
  * Den registrerer bevisst ingen shutdown-hook, fordi en slik hook kjører parallelt med avslutningen i Ktor og kan stenge produsenten mens jobbene fortsatt sender.
  * Vil konsumenten likevel lukke den, kaller den [close] etter at jobbene som sender, er stoppet.
  */
-class Producer<K, V>(
-    producerConfig: Map<String, *>,
-    /**
-     * Styrer om key-en kan skrives til vanlig logg.
-     * Sett `false` når key-en er en personopplysning, for eksempel fnr.
-     */
+class Producer<K, V> internal constructor(
+    private val producer: ApacheKafkaProducer<K, V>,
     private val kanLoggeKey: Boolean,
 ) : AutoCloseable {
+    /**
+     * Oppretter produsent med en ekte [KafkaProducer] fra [producerConfig].
+     *
+     * @param producerConfig Konfigurasjon til [KafkaProducer], typisk fra [KafkaConfig.producerConfig].
+     * @param kanLoggeKey Styrer om key-en kan skrives til vanlig logg; sett `false` når key-en er en personopplysning, for eksempel fnr.
+     */
+    constructor(
+        producerConfig: Map<String, *>,
+        kanLoggeKey: Boolean,
+    ) : this(
+        producer = KafkaProducer(producerConfig),
+        kanLoggeKey = kanLoggeKey,
+    )
+
     private val log = KotlinLogging.logger {}
-    private val producer = KafkaProducer<K, V>(producerConfig)
 
     fun produce(
         topic: String,

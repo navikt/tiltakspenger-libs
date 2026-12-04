@@ -10,6 +10,7 @@ class ConsumerStatus(
         const val MAX_DELAY = MAX_POLL_INTERVAL_MS - 60_000L
     }
 
+    @Volatile
     private var _retries: Int = 0
 
     val retries: Int get() = _retries

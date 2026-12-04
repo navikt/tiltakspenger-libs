@@ -32,10 +32,11 @@ version = providers.gradleProperty("version").getOrElse("0.0.0-lokal")
 
 // Nekter å publisere en lokal utviklingsversjon: GitHub Packages er immutable, og et feilaktig
 // versjonsnummer kan verken overskrives eller trekkes tilbake.
+val publisertVersjon = version.toString()
 tasks.withType<PublishToMavenRepository>().configureEach {
     doFirst {
-        require(!project.version.toString().endsWith("-lokal")) {
-            "build-logic må publiseres med -Pversion=<versjon>. Nekter å publisere ${project.version}."
+        require(!publisertVersjon.endsWith("-lokal")) {
+            "build-logic må publiseres med -Pversion=<versjon>. Nekter å publisere $publisertVersjon."
         }
     }
 }

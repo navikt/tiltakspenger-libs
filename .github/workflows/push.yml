@@ -80,10 +80,10 @@ jobs:
           DEPENDENCY_GRAPH_EXCLUDE_CONFIGURATIONS: 'detachedConfiguration.*'
           # Kun modulenes runtimeClasspath scopes som runtime; test- og verktøyavhengigheter får scope development, som kan filtreres i Dependabot-alerts.
           DEPENDENCY_GRAPH_RUNTIME_INCLUDE_CONFIGURATIONS: '^runtimeClasspath$'
-      # build-logic er et eget bygg og nås ikke av `publish` på rota; convention-pluginene bygges og publiseres for seg.
-      # Uten dem kan ikke app-repoene skrive `id("no.nav.tiltakspenger.kotlin")`.
-      - name: Bygg convention-pluginene (build-logic)
-        run: ./gradlew --console=plain -p build-logic -Pversion=${{ steps.tag.outputs.version }} build
+      # build-logic er et eget bygg og nås ikke av `publish` på rota; convention-pluginene bygges og får sin egen SBOM.
+      # Uten dem kan ikke app-repoene skrive `id("no.nav.tiltakspenger.kotlin")`, og avhengighetene deres (Kotlin-, spotless-, kover- og cyclonedx-pluginene) er ikke med i hovedbyggets SBOM.
+      - name: Bygg convention-pluginene og generer SBOM (build-logic)
+        run: ./gradlew --console=plain -p build-logic -Pversion=${{ steps.tag.outputs.version }} build cyclonedxBom
         env:
           # Egen Gradle-kjøring: uten dette overskrives den filtrerte avhengighetsgrafen fra byggesteget.
           # Ingen dekningskostnad: build-logics runtime-avhengigheter fanges likevel som settings-classpath -
@@ -99,12 +99,6 @@ jobs:
           # setup-gradle skriver en avhengighetsgraf per Gradle-kjøring, til samme filnavn (job-correlator = workflow+jobb).
           # Uten dette ville denne kjøringen overskrevet den filtrerte grafen fra byggesteget med en ufiltrert én, og
           # gjeninnført nettopp de falske Dependabot-alertene filtrene over finnes for å hindre.
-          GITHUB_DEPENDENCY_GRAPH_ENABLED: 'false'
-      # build-logic har egne avhengigheter (Kotlin-, spotless-, kover- og cyclonedx-pluginene) som havner på
-      # app-repoenes buildscript-classpath. De er ikke med i aggregatet over, siden det er et eget bygg.
-      - name: Generer SBOM for build-logic
-        run: ./gradlew --console=plain -p build-logic -Pversion=${{ steps.tag.outputs.version }} cyclonedxBom
-        env:
           GITHUB_DEPENDENCY_GRAPH_ENABLED: 'false'
       # actions/attest feiler kun når HELE settet av subjekter er tomt, ikke når et enkelt mønster er uten treff.
       # Uten denne vakten ville et artefakt som ikke er bygget ennå stille falle ut av attesteringen.

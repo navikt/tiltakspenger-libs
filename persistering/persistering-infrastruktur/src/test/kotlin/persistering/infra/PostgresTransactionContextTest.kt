@@ -21,7 +21,7 @@ internal class PostgresTransactionContextTest {
 
     companion object {
         /** Startes ved første aksess og stoppes av Testcontainers' Ryuk ved JVM-exit; da trengs ingen JUnit-livssyklusmetoder. */
-        private val postgres = PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine")).also { container -> container.start() }
+        private val postgres = PostgreSQLContainer(DockerImageName.parse("postgres:17-alpine")).also { container -> container.start() }
 
         private val dataSource: DataSource = PGSimpleDataSource().apply {
             setURL(postgres.jdbcUrl)

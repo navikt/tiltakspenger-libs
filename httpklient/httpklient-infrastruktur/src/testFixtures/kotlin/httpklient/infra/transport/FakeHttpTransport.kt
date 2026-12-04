@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Flow
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Kø-basert [HttpTransport] for tester: svarer med køede responser/exceptions og tar opp kallene den mottar.
@@ -24,7 +25,9 @@ import kotlin.time.Duration
  * Simulér transportfeil med [leggIKøKast] og JDK-exceptions (`HttpTimeoutException` → [no.nav.tiltakspenger.libs.httpklient.HttpKlientError.Timeout], `IOException` → [no.nav.tiltakspenger.libs.httpklient.HttpKlientError.NetworkError]).
  * Ikke bruk `CancellationException` til dette — den fanges bevisst ikke av pipelinen (se kontrakten på [HttpTransport]).
  */
-class FakeHttpTransport : HttpTransport {
+class FakeHttpTransport(
+    private val dreneringsTimeout: Duration = 5.seconds,
+) : HttpTransport {
     /** Faken kobler ikke opp noe, så det finnes ingen oppkoblings-grense å rapportere. */
     override val connectTimeout: Duration? = null
 
@@ -161,7 +164,7 @@ class FakeHttpTransport : HttpTransport {
                 override fun onComplete() = ferdig.countDown()
             },
         )
-        if (!ferdig.await(5, TimeUnit.SECONDS)) {
+        if (!ferdig.await(dreneringsTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)) {
             throw AssertionError("Timet ut ved drenering av request-body i FakeHttpTransport for ${request.method()} ${request.uri()}")
         }
         feil?.let { throw AssertionError("Klarte ikke å lese request-body i FakeHttpTransport for ${request.method()} ${request.uri()}", it) }

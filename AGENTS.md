@@ -27,7 +27,7 @@ Teamet tilpasser egne tjenester ved oppgradering til ny versjon.
     - `no.nav.tiltakspenger.bibliotek` — grunnkonvensjonen pluss `java-library`, sources-jar og publisering til GitHub Packages.
       Alle bibliotekmodulene bruker denne; `versjonskatalog` og `plattform` publiserer andre artefakttyper og bruker `no.nav.tiltakspenger.publisering` direkte.
     - `no.nav.tiltakspenger.dekning` — Kover med krav om full linjedekning, koblet på `check`.
-      Brukes av `arenatiltak-dtos`, `httpklient-domene`, `httpklient-infrastruktur`, `jobber`, `json`, `kafka-avro`, `ktor-common`, `ktor-test-common`, `meldekort-dtos`, `personklient-infrastruktur`, `test-common`, `texas` og begge `tiltaksdeltakelse`-modulene.
+      Brukes av `arenatiltak-dtos`, `httpklient-domene`, `httpklient-infrastruktur`, `jobber`, `json`, `kafka`, `kafka-avro`, `ktor-common`, `ktor-test-common`, `meldekort-dtos`, `personklient-infrastruktur`, `test-common`, `texas` og begge `tiltaksdeltakelse`-modulene.
       Grendekning trappes opp per modul, se under.
     - `no.nav.tiltakspenger.githooks` — installerer `.gitHooks/` i `.git/hooks/`.
       Ligger på rotprosjektet, siden hooks er per utsjekk.
@@ -156,6 +156,8 @@ Hvis du finner deg selv i å legge til en standardverdi for å få ødelagte/man
   Formatér aldri fixturene — de skal stå ordrett.
 - Configuration cache er aktivert.
   Unngå `System.getenv()` i build-skript — bruk `providers.environmentVariable()` i stedet.
+- JUnit-parallellitet er aktivert for alle submoduler i rot-`build.gradle.kts` (`junit.jupiter.execution.parallel.enabled = true`, med både klasser og metoder som `concurrent`).
+  Testklasser som må kjøre sekvensielt merkes eksplisitt med `@Execution(ExecutionMode.SAME_THREAD)`.
 
 ### Stale coverage-data (kover) og cache-invalidering
 

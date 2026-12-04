@@ -10,11 +10,8 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 import kotlinx.coroutines.runBlocking
 import no.nav.tiltakspenger.libs.common.TikkendeKlokke
 import no.nav.tiltakspenger.libs.common.fixedClock
-import no.nav.tiltakspenger.libs.kafka.test.SingletonKafkaProvider
-import org.apache.kafka.common.serialization.StringDeserializer
 import org.junit.jupiter.api.Test
 import java.time.Duration
-import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 class BakgrunnsprosessmålingerTest {
@@ -60,18 +57,20 @@ class BakgrunnsprosessmålingerTest {
         val topic = "måling"
         val clock = TikkendeKlokke()
         val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        val fake = FakeKafkaConsumer<String, String>()
         val consumer = ManagedKafkaConsumer(
             topic = topic,
-            kanLoggeKey = true,
-            config = KafkaConfig(kafkaBrokers = SingletonKafkaProvider.getHost()).consumerConfig(
-                keyDeserializer = StringDeserializer(),
-                valueDeserializer = StringDeserializer(),
-                groupId = "måling-${UUID.randomUUID()}",
-            ),
+            consumerFactory = { fake },
             pollDuration = Duration.ofMillis(100),
+            shutdownTimeout = Duration.ofSeconds(10),
+            kanLoggeKey = true,
+            baseBackoffDelayMillis = 1L,
+            initialBackoffDelayMillis = 1L,
             log = null,
+            onRecordsPolled = {},
             clock = clock,
             meterRegistry = registry,
+            consumeRecord = null,
         ) { _: String, _: String -> }
 
         registry.sistVellykket(topic) shouldBe 0.0

@@ -15,6 +15,7 @@ import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * Tester av det delte fundamentet i `Konsistregler.kt`, som alle reglene går via.
@@ -152,6 +153,48 @@ internal class KonsistreglerTest {
 
         rot.filerUnder(setOf("build")) { it.toString().endsWith(".md") }.toList() shouldContainExactly
             listOf(rot.resolve("modul/docs/Med.md"))
+    }
+
+    @Test
+    fun `filerUnder hopper aldri over selve rota selv om den heter det samme som en ekskludert katalog`(@TempDir rot: Path) {
+        val buildRot = Files.createDirectories(rot.resolve("build"))
+        val med = buildRot.resolve("Med.md").also { Files.writeString(it, "") }
+        Files.createDirectories(buildRot.resolve("build")).resolve("Uten.md").also { Files.writeString(it, "") }
+
+        buildRot.filerUnder(setOf("build")) { it.toString().endsWith(".md") }.toList() shouldContainExactly listOf(med)
+    }
+
+    @Test
+    fun `filerUnder hopper over git-ignorerte kataloger og enkeltfiler`(@TempDir rot: Path) {
+        ProcessBuilder("git", "init")
+            .directory(rot.toFile())
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+            .waitFor() shouldBe 0
+        Files.writeString(rot.resolve(".gitignore"), "ignorert-katalog/\nignorert-fil.md\n")
+        val med = rot.resolve("Med.md").also { Files.writeString(it, "") }
+        rot.resolve("ignorert-fil.md").also { Files.writeString(it, "") }
+        Files.createDirectories(rot.resolve("ignorert-katalog/under")).resolve("Uten.md").also { Files.writeString(it, "") }
+
+        rot.filerUnder(emptySet()) { it.toString().endsWith(".md") }.toList() shouldContainExactly listOf(med)
+    }
+
+    @Test
+    fun `TålerForsvunnedeFiler returnerer SKIP_SUBTREE uten å besøke ekskluderte kataloger`(@TempDir rot: Path) {
+        val ekskludert = Files.createDirectories(rot.resolve("build"))
+        val inkludert = Files.createDirectories(rot.resolve("docs"))
+        val besøkt = mutableListOf<Path>()
+        val visitor = TålerForsvunnedeFiler(
+            skalHoppeOverKatalog = { it == ekskludert },
+            besøk = { besøkt.add(it) },
+        )
+
+        visitor.preVisitDirectory(ekskludert, Files.readAttributes(ekskludert, BasicFileAttributes::class.java)) shouldBe
+            FileVisitResult.SKIP_SUBTREE
+        visitor.preVisitDirectory(inkludert, Files.readAttributes(inkludert, BasicFileAttributes::class.java)) shouldBe
+            FileVisitResult.CONTINUE
+        besøkt shouldContainExactly listOf(inkludert)
     }
 
     /**

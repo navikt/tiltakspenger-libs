@@ -1,5 +1,6 @@
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
+    id("no.nav.tiltakspenger.dekning")
 }
 
 dependencies {
@@ -17,7 +18,5 @@ dependencies {
     api(libs.micrometer.core)
 
     testImplementation(project(":test-common"))
-    testImplementation(libs.testcontainers)
-    testImplementation(libs.testcontainers.kafka)
     testImplementation(libs.micrometer.registry.prometheus)
 }

@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
+import org.apache.kafka.clients.consumer.Consumer as ApacheKafkaConsumer
 
 /**
  * Kjører konsument-loopen for ett topic.
@@ -29,29 +30,60 @@ import kotlin.time.Duration.Companion.milliseconds
  * I appene gjør livssyklusen i `ktor-common` det, via `KafkaConsumerOppsett`.
  * Den registrerer bevisst ingen shutdown-hook, fordi en slik hook kjører parallelt med avslutningen i Ktor, gjør at [stop] kalles to ganger, og etterlater en tråd per instans.
  */
-class ManagedKafkaConsumer<K, V>(
+class ManagedKafkaConsumer<K, V> internal constructor(
     private val topic: String,
-    private val config: Map<String, *>,
-    private val pollDuration: Duration = Duration.ofSeconds(1),
-    /** Maks tid [stop] venter på at en pågående batch blir ferdig behandlet og committet før coroutinen avbrytes. */
-    private val shutdownTimeout: Duration = Duration.ofSeconds(10),
-    /**
-     * Styrer om key-en kan skrives til vanlig logg.
-     * Sett `false` når key-en er en personopplysning, for eksempel fnr.
-     */
+    private val consumerFactory: () -> ApacheKafkaConsumer<K, V>,
+    private val pollDuration: Duration,
+    private val shutdownTimeout: Duration,
     private val kanLoggeKey: Boolean,
-    baseBackoffDelayMillis: Long = 500L,
-    initialBackoffDelayMillis: Long = 1000L,
-    private val log: KLogger? = KotlinLogging.logger {},
-    private val onRecordsPolled: (Int) -> Unit = {},
-    /** Klokke som brukes til å registrere tidspunktet for siste vellykkede poll som epoch-sekunder. */
+    baseBackoffDelayMillis: Long,
+    initialBackoffDelayMillis: Long,
+    private val log: KLogger?,
+    private val onRecordsPolled: (Int) -> Unit,
     clock: Clock,
-    /** Register som mottar målingene for siste vellykkede poll og pollintervallet. */
     meterRegistry: MeterRegistry,
-    /** Brukes i stedet for [consume] når consumeren trenger mer enn nøkkel og verdi, for eksempel headerne. */
-    private val consumeRecord: (suspend (record: ConsumerRecord<K, V>) -> Unit)? = null,
-    private val consume: suspend (key: K, value: V) -> Unit = { _, _ -> error("ManagedKafkaConsumer trenger consume eller consumeRecord") },
+    private val consumeRecord: (suspend (record: ConsumerRecord<K, V>) -> Unit)?,
+    private val consume: suspend (key: K, value: V) -> Unit,
 ) {
+    /**
+     * Oppretter en konsument-loop som bygger en ekte [KafkaConsumer] fra [config] når [run] kalles.
+     *
+     * @param shutdownTimeout Maks tid [stop] venter på at en pågående batch blir ferdig behandlet og committet før coroutinen avbrytes.
+     * @param kanLoggeKey Styrer om key-en kan skrives til vanlig logg; sett `false` når key-en er en personopplysning, for eksempel fnr.
+     * @param clock Klokke som brukes til å registrere tidspunktet for siste vellykkede poll som epoch-sekunder.
+     * @param meterRegistry Register som mottar målingene for siste vellykkede poll og pollintervallet.
+     * @param consumeRecord Brukes i stedet for [consume] når consumeren trenger mer enn nøkkel og verdi, for eksempel headerne.
+     */
+    constructor(
+        topic: String,
+        config: Map<String, *>,
+        pollDuration: Duration = Duration.ofSeconds(1),
+        shutdownTimeout: Duration = Duration.ofSeconds(10),
+        kanLoggeKey: Boolean,
+        baseBackoffDelayMillis: Long = 500L,
+        initialBackoffDelayMillis: Long = 1000L,
+        log: KLogger? = KotlinLogging.logger {},
+        onRecordsPolled: (Int) -> Unit = {},
+        clock: Clock,
+        meterRegistry: MeterRegistry,
+        consumeRecord: (suspend (record: ConsumerRecord<K, V>) -> Unit)? = null,
+        consume: suspend (key: K, value: V) -> Unit = standardConsume(),
+    ) : this(
+        topic = topic,
+        consumerFactory = { KafkaConsumer(config) },
+        pollDuration = pollDuration,
+        shutdownTimeout = shutdownTimeout,
+        kanLoggeKey = kanLoggeKey,
+        baseBackoffDelayMillis = baseBackoffDelayMillis,
+        initialBackoffDelayMillis = initialBackoffDelayMillis,
+        log = log,
+        onRecordsPolled = onRecordsPolled,
+        clock = clock,
+        meterRegistry = meterRegistry,
+        consumeRecord = consumeRecord,
+        consume = consume,
+    )
+
     private val job = Job()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
@@ -68,11 +100,11 @@ class ManagedKafkaConsumer<K, V>(
     private var consumerJob: Job? = null
 
     /**
-     * Referanse til den kjørende consumeren slik at [stop] kan kalle [KafkaConsumer.wakeup] for å avbryte en blokkerende poll/commit.
-     * wakeup() er den eneste trådsikre metoden på KafkaConsumer.
+     * Referanse til den kjørende consumeren slik at [stop] kan kalle [ApacheKafkaConsumer.wakeup] for å avbryte en blokkerende poll eller commit.
+     * Metoden wakeup er den eneste trådsikre metoden på consumeren.
      */
     @Volatile
-    private var consumer: KafkaConsumer<K, V>? = null
+    private var consumer: ApacheKafkaConsumer<K, V>? = null
 
     val status: ConsumerStatus = ConsumerStatus(
         baseDelayMillis = baseBackoffDelayMillis,
@@ -91,7 +123,7 @@ class ManagedKafkaConsumer<K, V>(
         return scope.launch {
             log?.info { "Starting consumer for topic: $topic" }
             try {
-                KafkaConsumer<K, V>(config).use { kafkaConsumer ->
+                consumerFactory().use { kafkaConsumer ->
                     consumer = kafkaConsumer
                     try {
                         consumeLoop(kafkaConsumer)
@@ -135,7 +167,7 @@ class ManagedKafkaConsumer<K, V>(
         }
     }
 
-    private suspend fun consumeLoop(consumer: KafkaConsumer<K, V>) {
+    private suspend fun consumeLoop(consumer: ApacheKafkaConsumer<K, V>) {
         try {
             consumer.subscribe(listOf(topic))
             while (running) {
@@ -160,7 +192,7 @@ class ManagedKafkaConsumer<K, V>(
         }
     }
 
-    private suspend fun pollAndProcess(consumer: KafkaConsumer<K, V>) {
+    private suspend fun pollAndProcess(consumer: ApacheKafkaConsumer<K, V>) {
         val records = try {
             consumer.poll(pollDuration)
         } catch (e: WakeupException) {
@@ -207,7 +239,7 @@ class ManagedKafkaConsumer<K, V>(
      * [stop] kaller wakeup() som er sticky, så en wakeup som traff under behandlingen får første commitSync() til å kaste [WakeupException] uten å committe.
      * Wakeupen er da brukt opp, og vi committer på nytt slik at den ferdig behandlede batchen ikke leses om igjen etter deploy.
      */
-    private fun commitEtterBehandling(consumer: KafkaConsumer<K, V>) {
+    private fun commitEtterBehandling(consumer: ApacheKafkaConsumer<K, V>) {
         try {
             consumer.commitSync()
         } catch (_: WakeupException) {
@@ -228,7 +260,7 @@ class ManagedKafkaConsumer<K, V>(
         }
     }
 
-    private fun seekToBatchStart(consumer: KafkaConsumer<K, V>, records: ConsumerRecords<K, V>) {
+    private fun seekToBatchStart(consumer: ApacheKafkaConsumer<K, V>, records: ConsumerRecords<K, V>) {
         records.partitions().forEach { partition ->
             val firstOffset = records.records(partition).firstOrNull()?.offset()
             if (firstOffset != null) {
@@ -268,7 +300,11 @@ class ManagedKafkaConsumer<K, V>(
         cause: Throwable?,
     ) : RuntimeException(msg, cause)
 
-    private companion object {
-        const val BACKOFF_STEP_MILLIS = 200L
+    internal companion object {
+        private const val BACKOFF_STEP_MILLIS = 200L
+
+        internal fun <K, V> standardConsume(): suspend (K, V) -> Unit = { _, _ ->
+            error("ManagedKafkaConsumer trenger consume eller consumeRecord")
+        }
     }
 }

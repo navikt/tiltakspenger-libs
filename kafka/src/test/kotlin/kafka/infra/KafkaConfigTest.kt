@@ -126,6 +126,15 @@ class KafkaConfigTest {
     }
 
     @Test
+    fun `fraNaisEnv - leser prosessens miljø som standard`() {
+        val feil = shouldThrow<IllegalStateException> {
+            KafkaConfig.fraNaisEnv()
+        }
+
+        feil.message shouldContain "KAFKA_BROKERS"
+    }
+
+    @Test
     fun `Ssl - toString maskerer passordet`() {
         val ssl = KafkaSikkerhet.Ssl(
             truststorePath = "/sti/truststore.jks",

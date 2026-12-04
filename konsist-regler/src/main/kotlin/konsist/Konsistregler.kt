@@ -46,13 +46,21 @@ val standardEkskluderteKataloger = setOf("build", ".gradle", ".git", ".idea", "n
  * Filer og kataloger git ignorerer hoppes også over, se [gitIgnorerte].
  */
 internal fun Path.filerUnder(ekskluderteKataloger: Set<String>, predikat: (Path) -> Boolean): Sequence<Path> {
-    val filer = mutableListOf<Path>()
-    Files.walkFileTree(this, TålerForsvunnedeFiler { path -> filer.add(path) })
+    val rot = this
     val ignorerte = gitIgnorerte()
+    val filer = mutableListOf<Path>()
+    Files.walkFileTree(
+        rot,
+        TålerForsvunnedeFiler(
+            skalHoppeOverKatalog = { dir ->
+                dir != rot && (dir.fileName?.toString() in ekskluderteKataloger || dir.normalize() in ignorerte)
+            },
+            besøk = { path -> filer.add(path) },
+        ),
+    )
     return filer
         .asSequence()
         .filter(predikat)
-        .filterNot { path -> relativize(path).any { segment -> segment.toString() in ekskluderteKataloger } }
         .filterNot { path -> ignorerte.any { path.normalize().startsWith(it) } }
 }
 
@@ -83,8 +91,12 @@ private fun Path.gitIgnorerte(): Set<Path> {
  * `Files.walk` kaster `NoSuchFileException` når en fil slettes mellom katalogoppslaget og lesingen av attributtene, og regelen feiler da tilfeldig.
  * Andre IO-feil kastes videre, så en skanning som faktisk ikke kommer til, blir fortsatt rød.
  */
-internal class TålerForsvunnedeFiler(private val besøk: (Path) -> Unit) : SimpleFileVisitor<Path>() {
+internal class TålerForsvunnedeFiler(
+    private val skalHoppeOverKatalog: (Path) -> Boolean = { false },
+    private val besøk: (Path) -> Unit,
+) : SimpleFileVisitor<Path>() {
     override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+        if (skalHoppeOverKatalog(dir)) return FileVisitResult.SKIP_SUBTREE
         besøk(dir)
         return FileVisitResult.CONTINUE
     }

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.net.URI
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Kontraktstester for [FakeHttpTransport] — testinfraen konsumentene skal stole på i steg 3+.
@@ -155,8 +156,7 @@ internal class FakeHttpTransportTest {
 
     @Test
     fun `publisher som aldri fullfører gir AssertionError etter drenerings-timeout`() = runTest {
-        // Bevisst treg test (~5 s): dreneringens timeout-vern er siste skanse mot at en defekt publisher henger alle konsumenttester.
-        val transport = FakeHttpTransport()
+        val transport = FakeHttpTransport(dreneringsTimeout = 50.milliseconds)
         transport.leggIKøTomRespons()
         val request = java.net.http.HttpRequest.newBuilder().uri(uri).method("POST", HengendePublisher()).build()
 

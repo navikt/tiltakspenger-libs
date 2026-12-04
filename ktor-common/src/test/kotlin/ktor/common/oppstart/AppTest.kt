@@ -4,6 +4,7 @@ import arrow.core.left
 import arrow.core.nonEmptyListOf
 import arrow.core.right
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
 import io.ktor.http.HttpStatusCode
@@ -13,17 +14,17 @@ import io.ktor.server.application.ServerReady
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import kotlinx.coroutines.runBlocking
 import no.nav.tiltakspenger.libs.common.CorrelationId
+import no.nav.tiltakspenger.libs.common.fixedClock
 import no.nav.tiltakspenger.libs.jobber.JobbSkalIkkeKjøre
 import no.nav.tiltakspenger.libs.jobber.TaskGruppe
 import no.nav.tiltakspenger.libs.jobber.TaskResultat
 import org.junit.jupiter.api.Test
-import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.time.Clock
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,7 +48,7 @@ class AppTest {
      */
     private val ventetimeoutMs = 30_000L
 
-    private val clock = Clock.systemUTC()
+    private val clock = fixedClock
 
     private fun nyttMeterRegistry() = SimpleMeterRegistry()
 
@@ -386,16 +387,17 @@ class AppTest {
 
     @Test
     fun `startApp starter en ekte app og stopper rent`() {
-        val port = ServerSocket(0).use { it.localPort }
         val serverKlar = CountDownLatch(1)
         val appRef = AtomicReference<Application?>(null)
 
         val serverTråd = Thread {
-            // Utelater oppsett, readiness og shutdown*-parametrene for å dekke default-verdiene (app uten bakgrunnsprosesser).
             startApp(
                 log = log,
-                port = port,
+                port = 0,
+                host = "127.0.0.1",
                 isNais = false,
+                shutdownGracePeriodMillis = 0,
+                shutdownTimeoutMillis = 500,
             ) { readiness ->
                 appRef.set(this)
                 routing { healthRoutes(readiness::erKlar) }
@@ -407,11 +409,12 @@ class AppTest {
 
         try {
             serverKlar.await(ventetimeoutMs, TimeUnit.MILLISECONDS) shouldBe true
+            val port = runBlocking { appRef.get()!!.engine.resolvedConnectors().first().port }
 
             val klient = HttpClient.newHttpClient()
             // Bakgrunnsprosessene startes på ServerReady (samme event som latchen over), så /isready blir READY.
             val svar = klient.send(
-                HttpRequest.newBuilder(URI("http://localhost:$port/isready")).build(),
+                HttpRequest.newBuilder(URI("http://127.0.0.1:$port/isready")).build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
             svar.statusCode() shouldBe 200
@@ -420,6 +423,20 @@ class AppTest {
             // Stopper den ekte serveren slik at startApp returnerer (server.start(wait = true)) og tråden avsluttes.
             appRef.get()?.engine?.stop(0, 500)
             serverTråd.join(ventetimeoutMs)
+        }
+    }
+
+    @Test
+    fun `startApp med standardparametere kaster videre feil fra ktorModule`() {
+        // Utelater host, oppsett og shutdown*-parametrene for å dekke standardverdiene uten å vente på nedstengning.
+        shouldThrow<IllegalStateException> {
+            startApp(
+                log = log,
+                port = 0,
+                isNais = false,
+            ) { _ ->
+                error("feil under moduloppsett")
+            }
         }
     }
 }

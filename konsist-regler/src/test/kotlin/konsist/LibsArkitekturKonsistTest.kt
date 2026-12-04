@@ -11,7 +11,7 @@ import java.nio.file.Path
  *
  * Sju av reglene kjøres ikke her.
  * [RouteBuilderKontrakt] gjelder ikke, siden libs ikke har route-test-buildere; ktor-test-common definerer hjelperne builderne bruker.
- * [Testparallellitet] gjelder ikke, siden libs-modulene ikke kjører testene sine parallelt ennå.
+ * [Testparallellitet] gjelder ikke, siden parallellkjøring i libs er skrudd på felles i rot-`build.gradle.kts`, mens regelen sjekker konsumentappenes per-modul-oppsett.
  * [IsolertDatabasetestKonvensjon] gjelder ikke, siden ingen libs-tester bruker runIsolated; persistering-test-common definerer parameteren, og konsumentene bruker den.
  * [IngenInternalModifier] gjelder motsatt vei, siden libs er det eneste repoet der `internal` avgrenser noe, fordi modulene publiseres som artefakter.
  * [JsonbSkriving] gjelder ikke, siden libs ikke skriver SQL i produksjonskode; `persistering` tilbyr sesjons- og transaksjonshåndteringen, og spørringene ligger i konsumentene.

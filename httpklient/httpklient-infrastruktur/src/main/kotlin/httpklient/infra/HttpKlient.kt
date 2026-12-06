@@ -51,7 +51,11 @@ class HttpKlient(
     internal val clock: Clock,
     internal val config: HttpKlientConfig = HttpKlientConfig(),
     internal val transport: HttpTransport = JavaHttpTransport(),
-) {
+) : AutoCloseable {
+    override fun close() {
+        transport.close()
+    }
+
     /** Bygget én gang per klientinstans; jitter-randomness lever i schedulen. */
     internal val retryConfig: RetryConfig = config.retry.toRetryConfig()
 

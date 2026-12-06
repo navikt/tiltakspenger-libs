@@ -19,12 +19,15 @@ import no.nav.tiltakspenger.libs.httpklient.infra.kall.tilMultipartDeler
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import no.nav.tiltakspenger.libs.httpklient.requestHeader
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.URI
 
 /**
  * Verifiserer binære request-bodyer: rå bytes ([HttpKlient.postBytesMotPdf]) og `multipart/form-data` ([HttpKlient.postMultipart]).
  * Kjernegarantiene er de samme som for binære responser: bytene går uendret på wire, mens `rawRequestString` kun får en placeholder slik at filinnhold aldri kan havne i konsumentenes sikkerlogg.
  */
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientBinærRequestTest {
     // PNG-magic etterfulgt av bytes som er ugyldige som UTF-8, slik at enhver charset-dekoding underveis ville korruptert innholdet.
     private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0xFF.toByte(), 0xFE.toByte(), 0x00)
@@ -38,22 +41,23 @@ internal class HttpKlientBinærRequestTest {
                     aResponse().withStatus(200).withHeader("Content-Type", "application/pdf").withBody(pdfBytes),
                 ),
             )
-            val klient = testHttpKlient()
+            testHttpKlient().use { klient ->
 
-            val response = klient.postBytesMotPdf(
-                uri = URI.create("${wiremock.baseUrl()}/genpdf/image"),
-                bytes = pngBytes,
-                contentType = "image/png",
-            ).getOrFail()
+                val response = klient.postBytesMotPdf(
+                    uri = URI.create("${wiremock.baseUrl()}/genpdf/image"),
+                    bytes = pngBytes,
+                    contentType = "image/png",
+                ).getOrFail()
 
-            response.body.toList() shouldBe pdfBytes.toList()
-            wiremock.verify(
-                1,
-                postRequestedFor(urlEqualTo("/genpdf/image"))
-                    .withHeader("Content-Type", equalTo("image/png"))
-                    .withHeader("Accept", equalTo("application/pdf")),
-            )
-            wiremock.findAll(postRequestedFor(urlEqualTo("/genpdf/image"))).single().body.toList() shouldBe pngBytes.toList()
+                response.body.toList() shouldBe pdfBytes.toList()
+                wiremock.verify(
+                    1,
+                    postRequestedFor(urlEqualTo("/genpdf/image"))
+                        .withHeader("Content-Type", equalTo("image/png"))
+                        .withHeader("Accept", equalTo("application/pdf")),
+                )
+                wiremock.findAll(postRequestedFor(urlEqualTo("/genpdf/image"))).single().body.toList() shouldBe pngBytes.toList()
+            }
         }
     }
 
@@ -76,18 +80,22 @@ internal class HttpKlientBinærRequestTest {
     @Test
     fun `postBytesMotPdf avviser blank Content-Type`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>("contentType kan ikke være blank — den blir Content-Type-headeren på requesten.") {
-            testHttpKlient().postBytesMotPdf(uri = URI.create("http://localhost/genpdf"), bytes = pngBytes, contentType = " ")
+            testHttpKlient().use { klient ->
+                klient.postBytesMotPdf(uri = URI.create("http://localhost/genpdf"), bytes = pngBytes, contentType = " ")
+            }
         }
     }
 
     @Test
     fun `postBytesMotPdf avviser linjeskift i Content-Type`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>("contentType kan ikke inneholde linjeskift, var 'image/png\r\nX-Injisert: ja'") {
-            testHttpKlient().postBytesMotPdf(
-                uri = URI.create("http://localhost/genpdf"),
-                bytes = pngBytes,
-                contentType = "image/png\r\nX-Injisert: ja",
-            )
+            testHttpKlient().use { klient ->
+                klient.postBytesMotPdf(
+                    uri = URI.create("http://localhost/genpdf"),
+                    bytes = pngBytes,
+                    contentType = "image/png\r\nX-Injisert: ja",
+                )
+            }
         }
     }
 
@@ -204,10 +212,12 @@ internal class HttpKlientBinærRequestTest {
                 ),
             )
 
-            val response = testHttpKlient().postMultipart<List<TestResponseDto>>(
-                uri = URI.create("${wiremock.baseUrl()}/scan"),
-                deler = MultipartDeler(MultipartDel(feltnavn = "file0", filnavn = "vedlegg.png", contentType = "image/png", innhold = pngBytes)),
-            ).getOrFail()
+            val response = testHttpKlient().use { klient ->
+                klient.postMultipart<List<TestResponseDto>>(
+                    uri = URI.create("${wiremock.baseUrl()}/scan"),
+                    deler = MultipartDeler(MultipartDel(feltnavn = "file0", filnavn = "vedlegg.png", contentType = "image/png", innhold = pngBytes)),
+                ).getOrFail()
+            }
 
             response.body shouldBe listOf(TestResponseDto(status = "OK", antall = 1))
             // WireMock parser bodyen som multipart; at delen finnes med riktig innhold, beviser at framingen er gyldig for en ekte server.

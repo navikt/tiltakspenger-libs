@@ -13,6 +13,7 @@ import no.nav.tiltakspenger.libs.httpklient.HttpKlientResponse
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
@@ -21,6 +22,8 @@ import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import kotlin.concurrent.thread
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientResponseTest {
     @Test
     fun `rawResponseString er garantert non-null på suksess fra pipelinen`() = runTest {
@@ -91,15 +94,16 @@ internal class HttpKlientResponseTest {
                         .withBody("utenfor-standard-range"),
                 ),
             )
-            val klient = testHttpKlient()
+            testHttpKlient().use { klient ->
 
-            val error = klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600")).swap().getOrNull()!!
-            val ikke2xx = error as HttpKlientError.UventetStatus
+                val error = klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600")).swap().getOrNull()!!
+                val ikke2xx = error as HttpKlientError.UventetStatus
 
-            ikke2xx.statusCode shouldBe 600
-            ikke2xx.body shouldBe "utenfor-standard-range"
-            ikke2xx.metadata.rawResponseString shouldBe "utenfor-standard-range"
-            ikke2xx.metadata.statusCode shouldBe 600
+                ikke2xx.statusCode shouldBe 600
+                ikke2xx.body shouldBe "utenfor-standard-range"
+                ikke2xx.metadata.rawResponseString shouldBe "utenfor-standard-range"
+                ikke2xx.metadata.statusCode shouldBe 600
+            }
         }
     }
 
@@ -113,9 +117,10 @@ internal class HttpKlientResponseTest {
                         .withBody("utenfor-standard-range"),
                 ),
             )
-            val klient = testHttpKlient()
+            testHttpKlient().use { klient ->
 
-            klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600"), godta = Statusregel.Eksakt(600)).getOrFail().statusCode shouldBe 600
+                klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600"), godta = Statusregel.Eksakt(600)).getOrFail().statusCode shouldBe 600
+            }
         }
     }
 }

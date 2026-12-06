@@ -45,6 +45,8 @@ class FakeHttpTransport(
         }
     }
 
+    override fun close() = Unit
+
     /**
      * Ett mottatt kall: den ferdig bygde [request]en fra pipelinen, pluss request-bodyen drenert til bytes ved mottak.
      * [bodyBytes] er tom for kall uten body (GET).

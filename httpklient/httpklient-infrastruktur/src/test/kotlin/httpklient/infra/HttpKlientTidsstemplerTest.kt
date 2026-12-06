@@ -21,10 +21,13 @@ import no.nav.tiltakspenger.libs.httpklient.infra.retry.Retry
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import no.nav.tiltakspenger.libs.httpklient.tidsstempler
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.URI
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientTidsstemplerTest {
     private val okJson = """{"status":"ok","antall":1}"""
 
@@ -88,23 +91,25 @@ internal class HttpKlientTidsstemplerTest {
     @Test
     fun `nettverksfeil setter requestSendt men ikke responsMottatt`() = runTest {
         val uri = stoppedServerUri("/stoppet")
-        val klient = testHttpKlient(timeout = 500.milliseconds)
+        testHttpKlient(timeout = 500.milliseconds).use { klient ->
 
-        val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
+            val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
 
-        val tidsstempler = error.shouldBeInstanceOf<HttpKlientError.NetworkError>().metadata.tidsstempler
-        tidsstempler.requestSendt.shouldNotBeNull()
-        tidsstempler.responsMottatt.shouldBeNull()
+            val tidsstempler = error.shouldBeInstanceOf<HttpKlientError.NetworkError>().metadata.tidsstempler
+            tidsstempler.requestSendt.shouldNotBeNull()
+            tidsstempler.responsMottatt.shouldBeNull()
+        }
     }
 
     @Test
     fun `tidsstempler er lesbare via convenience-aksessor på error`() = runTest {
         val uri = stoppedServerUri("/stoppet2")
-        val klient = testHttpKlient(timeout = 500.milliseconds)
+        testHttpKlient(timeout = 500.milliseconds).use { klient ->
 
-        val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
+            val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
 
-        error.tidsstempler shouldBe error.metadata.tidsstempler
+            error.tidsstempler shouldBe error.metadata.tidsstempler
+        }
     }
 
     @Test
@@ -122,18 +127,19 @@ internal class HttpKlientTidsstemplerTest {
                     .inScenario("blandet").whenScenarioStateIs("treg")
                     .willReturn(aResponse().withStatus(200).withFixedDelay(3000)),
             )
-            val klient = testHttpKlient(
+            testHttpKlient(
                 timeout = 500.milliseconds,
                 retry = Retry.Fast(maksForsøk = 2, delay = Duration.ZERO),
-            )
+            ).use { klient ->
 
-            val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/blandet")).swap().getOrNull()!!
+                val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/blandet")).swap().getOrNull()!!
 
-            error.metadata.attempts shouldBe 2
-            val tidsstempler = error.metadata.tidsstempler
-            // Selv om forsøk 1 ga en respons, reflekterer metadata det ENDELIGE utfallet — en feil uten respons.
-            tidsstempler.requestSendt.shouldNotBeNull()
-            tidsstempler.responsMottatt.shouldBeNull()
+                error.metadata.attempts shouldBe 2
+                val tidsstempler = error.metadata.tidsstempler
+                // Selv om forsøk 1 ga en respons, reflekterer metadata det ENDELIGE utfallet — en feil uten respons.
+                tidsstempler.requestSendt.shouldNotBeNull()
+                tidsstempler.responsMottatt.shouldBeNull()
+            }
         }
     }
 

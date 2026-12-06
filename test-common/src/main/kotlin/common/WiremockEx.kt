@@ -40,6 +40,7 @@ fun ipv4WireMockServer(
     val config = wireMockConfig()
         .bindAddress(host)
         .dynamicPort()
+        .jettyAcceptors(1)
         .apply(configuration)
     return object : WireMockServer(config) {
         override fun baseUrl(): String = "http://$host:${port()}"

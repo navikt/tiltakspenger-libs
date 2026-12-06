@@ -19,12 +19,15 @@ import no.nav.tiltakspenger.libs.common.stoppedServerUri
 import no.nav.tiltakspenger.libs.common.withWireMockServer
 import no.nav.tiltakspenger.libs.personklient.pdl.FellesSkjermingError
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.time.Instant
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo as headerEqualTo
 
 /**
  * Testene går via WireMock med den ekte transporten, så også wire-formatet dekkes.
  */
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class FellesHttpSkjermingsklientTest {
 
     private val token = AccessToken("skjerming-token", Instant.now(fixedClock).plusSeconds(3600))

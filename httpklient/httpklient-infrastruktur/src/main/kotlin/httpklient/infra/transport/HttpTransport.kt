@@ -20,7 +20,7 @@ import kotlin.time.toJavaDuration
  * Pipelinen fanger ikke-fatale exceptions i [no.nav.tiltakspenger.libs.httpklient.infra.runSingleAttempt] og mapper dem til [no.nav.tiltakspenger.libs.httpklient.HttpKlientError] i [no.nav.tiltakspenger.libs.httpklient.infra.finalize].
  * [java.util.concurrent.CancellationException] og andre fatale feil fanges bevisst _ikke_ — Arrow `Either.catch` re-kaster dem, slik at kansellering propagerer og strukturert kansellering bevares (en fake-transport skal derfor ikke bruke CancellationException til å simulere transportfeil).
  */
-interface HttpTransport {
+interface HttpTransport : AutoCloseable {
     suspend fun send(request: HttpRequest): TransportRespons
 
     /**
@@ -81,5 +81,9 @@ private class JavaHttpClientTransport(
             headere = response.headers().map(),
             body = response.body(),
         )
+    }
+
+    override fun close() {
+        client.close()
     }
 }

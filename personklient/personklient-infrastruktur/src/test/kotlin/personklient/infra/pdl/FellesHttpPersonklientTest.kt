@@ -18,12 +18,15 @@ import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import no.nav.tiltakspenger.libs.personklient.infra.pdl.FellesPersonklientError.DeserializationException
 import no.nav.tiltakspenger.libs.personklient.infra.pdl.FellesPersonklientError.UkjentFeil
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpConnectTimeoutException
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class FellesHttpPersonklientTest {
 
     private val token = AccessToken("token", Instant.now(fixedClock).plusSeconds(3600))

@@ -13,6 +13,7 @@ import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import no.nav.tiltakspenger.libs.httpklient.Timeoutfase
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Isolated
 import java.net.URI
 import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpTimeoutException
@@ -29,6 +30,8 @@ import kotlin.time.measureTimedValue
  * Regresjonsvern: en kjent bug i ktor 3.5.0 gjorde at hvert kall ventet hele timeouten før det returnerte — også når serveren svarte umiddelbart.
  * Vi vil aldri se den oppførselen her, så de positive testene sjekker eksplisitt at responsen kommer tilbake i *god tid før* timeouten utløper.
  */
+// Isolert fra alle andre tester: testen måler reell veggklokketid mot WireMock og blir ustabil under parallell CPU-last.
+@Isolated
 internal class HttpKlientTimeoutTest {
 
     @Test
@@ -36,20 +39,21 @@ internal class HttpKlientTimeoutTest {
         runBlocking {
             withWireMockServer { wiremock ->
                 wiremock.stubFor(get(urlEqualTo("/rask")).willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/pdf").withBody("rask")))
-                val klient = testHttpKlient(timeout = 5.seconds)
-                val uri = URI.create("${wiremock.baseUrl()}/rask")
+                testHttpKlient(timeout = 5.seconds).use { klient ->
+                    val uri = URI.create("${wiremock.baseUrl()}/rask")
 
-                // Varm opp JVM/HttpClient/wiremock slik at målingen ikke fanger cold-start-kostnad.
-                klient.getPdf(uri).getOrFail()
+                    // Varm opp JVM/HttpClient/wiremock slik at målingen ikke fanger cold-start-kostnad.
+                    klient.getPdf(uri).getOrFail()
 
-                val (result, elapsed) = measureTimedValue {
-                    klient.getPdf(uri)
+                    val (result, elapsed) = measureTimedValue {
+                        klient.getPdf(uri)
+                    }
+
+                    result.getOrFail().body.toString(Charsets.UTF_8) shouldBe "rask"
+                    // Skal komme tilbake langt raskere enn timeouten.
+                    // Hvis kallet ventet hele timeouten (slik ktor 3.5.0-bugen gjorde), ville dette vært ~5s.
+                    elapsed shouldBeLessThan 1.seconds
                 }
-
-                result.getOrFail().body.toString(Charsets.UTF_8) shouldBe "rask"
-                // Skal komme tilbake langt raskere enn timeouten.
-                // Hvis kallet ventet hele timeouten (slik ktor 3.5.0-bugen gjorde), ville dette vært ~5s.
-                elapsed shouldBeLessThan 1.seconds
             }
         }
     }
@@ -61,16 +65,17 @@ internal class HttpKlientTimeoutTest {
                 wiremock.stubFor(
                     get(urlEqualTo("/treg")).willReturn(aResponse().withStatus(200).withFixedDelay(3_000).withBody("treg")),
                 )
-                val klient = testHttpKlient(timeout = 100.milliseconds)
-                val uri = URI.create("${wiremock.baseUrl()}/treg")
+                testHttpKlient(timeout = 100.milliseconds).use { klient ->
+                    val uri = URI.create("${wiremock.baseUrl()}/treg")
 
-                val (result, elapsed) = measureTimedValue {
-                    klient.getPdf(uri)
+                    val (result, elapsed) = measureTimedValue {
+                        klient.getPdf(uri)
+                    }
+
+                    result.swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.Timeout>()
+                    // Timeouten skal fyre rundt 100ms, ikke vente på serverens 3s-delay.
+                    elapsed shouldBeLessThan 1.seconds
                 }
-
-                result.swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.Timeout>()
-                // Timeouten skal fyre rundt 100ms, ikke vente på serverens 3s-delay.
-                elapsed shouldBeLessThan 1.seconds
             }
         }
     }
@@ -81,9 +86,10 @@ internal class HttpKlientTimeoutTest {
             withWireMockServer { wiremock ->
                 wiremock.stubFor(get(urlEqualTo("/connect-ok")).willReturn(aResponse().withStatus(200).withBody("ok")))
                 // Eksplisitt kort connect-timeout: en localhost-tilkobling skal lykkes godt innenfor.
-                val klient = testHttpKlient(connectTimeout = 1.seconds, timeout = 2.seconds)
+                testHttpKlient(connectTimeout = 1.seconds, timeout = 2.seconds).use { klient ->
 
-                klient.getPdf(URI.create("${wiremock.baseUrl()}/connect-ok")).getOrFail().statusCode shouldBe 200
+                    klient.getPdf(URI.create("${wiremock.baseUrl()}/connect-ok")).getOrFail().statusCode shouldBe 200
+                }
             }
         }
     }
@@ -96,18 +102,19 @@ internal class HttpKlientTimeoutTest {
             // Poenget: connect-fasen begrenses av den korte connect-timeouten og henger IKKE til den langt romsligere request-timeouten.
             val connectTimeout = 300.milliseconds
             val requestTimeout = 30.seconds
-            val klient = testHttpKlient(connectTimeout = connectTimeout, timeout = requestTimeout)
+            testHttpKlient(connectTimeout = connectTimeout, timeout = requestTimeout).use { klient ->
 
-            val (result, elapsed) = measureTimedValue {
-                klient.getPdf(URI.create("http://192.0.2.1/henger"))
+                val (result, elapsed) = measureTimedValue {
+                    klient.getPdf(URI.create("http://192.0.2.1/henger"))
+                }
+
+                result.isLeft() shouldBe true
+                // Connect-fasen feiler uten en fullstendig respons: enten connect-timeout (Timeout) eller en rask nettverksfeil (NetworkError), avhengig av oppsett.
+                // Begge er IngenRespons; poenget er at vi aldri får en respons og ikke henger til request-timeouten.
+                result.swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.IngenRespons>()
+                // Skal feile lenge før request-timeouten på 30s — bundet av connect-timeouten.
+                elapsed shouldBeLessThan 10.seconds
             }
-
-            result.isLeft() shouldBe true
-            // Connect-fasen feiler uten en fullstendig respons: enten connect-timeout (Timeout) eller en rask nettverksfeil (NetworkError), avhengig av oppsett.
-            // Begge er IngenRespons; poenget er at vi aldri får en respons og ikke henger til request-timeouten.
-            result.swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.IngenRespons>()
-            // Skal feile lenge før request-timeouten på 30s — bundet av connect-timeouten.
-            elapsed shouldBeLessThan 10.seconds
         }
     }
 

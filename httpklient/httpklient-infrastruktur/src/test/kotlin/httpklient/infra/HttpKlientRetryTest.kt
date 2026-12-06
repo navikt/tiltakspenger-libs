@@ -30,6 +30,7 @@ import no.nav.tiltakspenger.libs.httpklient.infra.retry.erIdempotent
 import no.nav.tiltakspenger.libs.httpklient.infra.retry.toRetryConfig
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpTimeoutException
@@ -38,6 +39,8 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientRetryTest {
     private val uri = URI.create("http://retry.test/ressurs")
     private val okJson = """{"status":"ok","antall":1}"""
@@ -118,12 +121,13 @@ internal class HttpKlientRetryTest {
                     .inScenario("retry-y").whenScenarioStateIs("ok")
                     .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(okJson)),
             )
-            val klient = testHttpKlient(retry = Retry.Fast(maksForsøk = 2, delay = ZERO))
+            testHttpKlient(retry = Retry.Fast(maksForsøk = 2, delay = ZERO)).use { klient ->
 
-            val response = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/y")).getOrFail()
+                val response = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/y")).getOrFail()
 
-            response.statusCode shouldBe 200
-            response.metadata.attempts shouldBe 2
+                response.statusCode shouldBe 200
+                response.metadata.attempts shouldBe 2
+            }
         }
     }
 

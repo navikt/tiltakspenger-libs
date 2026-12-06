@@ -17,6 +17,7 @@ import no.nav.tiltakspenger.libs.common.stoppedServerUri
 import no.nav.tiltakspenger.libs.common.withWireMockServer
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -26,17 +27,20 @@ import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientFaultTest {
     @Test
     fun `returnerer NetworkError når server ikke kan kontaktes`() = runTest {
         val uri = stoppedServerUri("/stoppet")
-        val klient = testHttpKlient()
+        testHttpKlient().use { klient ->
 
-        val error = klient.getPdf(uri).swap().getOrNull()!!
+            val error = klient.getPdf(uri).swap().getOrNull()!!
 
-        val networkError = error.shouldBeInstanceOf<HttpKlientError.NetworkError>()
-        networkError.metadata.rawRequestString shouldBe "GET $uri\nAccept: application/pdf"
-        networkError.metadata.statusCode shouldBe null
+            val networkError = error.shouldBeInstanceOf<HttpKlientError.NetworkError>()
+            networkError.metadata.rawRequestString shouldBe "GET $uri\nAccept: application/pdf"
+            networkError.metadata.statusCode shouldBe null
+        }
     }
 
     @Test
@@ -80,16 +84,17 @@ internal class HttpKlientFaultTest {
                 wiremock.stubFor(
                     get(urlEqualTo("/slow")).willReturn(aResponse().withStatus(200).withFixedDelay(2_000).withBody("aldri")),
                 )
-                val klient = testHttpKlient(timeout = 5.seconds)
+                testHttpKlient(timeout = 5.seconds).use { klient ->
 
-                val deferred = async(Dispatchers.IO) {
-                    klient.getPdf(URI.create("${wiremock.baseUrl()}/slow"))
-                }
-                delay(100.milliseconds)
-                deferred.cancel(CancellationException("test"))
+                    val deferred = async(Dispatchers.IO) {
+                        klient.getPdf(URI.create("${wiremock.baseUrl()}/slow"))
+                    }
+                    delay(100.milliseconds)
+                    deferred.cancel(CancellationException("test"))
 
-                shouldThrow<CancellationException> {
-                    deferred.await()
+                    shouldThrow<CancellationException> {
+                        deferred.await()
+                    }
                 }
             }
         }
@@ -116,12 +121,13 @@ private suspend fun assertFaultGirNetworkError(fault: (Socket) -> Unit) {
                     // ServerSocket.close() avbryter accept() — normal stopp.
                 }
             }
-            val klient = testHttpKlient(timeout = 1_000.milliseconds)
-            val uri = URI.create("http://127.0.0.1:${server.localPort}/fault")
+            testHttpKlient(timeout = 1_000.milliseconds).use { klient ->
+                val uri = URI.create("http://127.0.0.1:${server.localPort}/fault")
 
-            val error = klient.getPdf(uri).swap().getOrNull()!!
+                val error = klient.getPdf(uri).swap().getOrNull()!!
 
-            error.shouldBeInstanceOf<HttpKlientError.NetworkError>()
+                error.shouldBeInstanceOf<HttpKlientError.NetworkError>()
+            }
         }
     }
 }

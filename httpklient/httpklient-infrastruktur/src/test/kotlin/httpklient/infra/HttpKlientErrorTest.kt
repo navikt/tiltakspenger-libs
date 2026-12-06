@@ -13,9 +13,12 @@ import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Header
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.URI
 import kotlin.time.Duration.Companion.milliseconds
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientErrorTest {
     @Test
     fun `returnerer UventetStatus ved status som ikke godtas av statusregelen`() = runTest {
@@ -96,15 +99,16 @@ internal class HttpKlientErrorTest {
                         .withBody("ok"),
                 ),
             )
-            val klient = testHttpKlient(timeout = 50.milliseconds)
+            testHttpKlient(timeout = 50.milliseconds).use { klient ->
 
-            val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/treg")).swap().getOrNull()!!
+                val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/treg")).swap().getOrNull()!!
 
-            val timeout = error.shouldBeInstanceOf<HttpKlientError.Timeout>()
-            timeout.metadata.rawRequestString shouldBe """GET ${wiremock.baseUrl()}/treg
+                val timeout = error.shouldBeInstanceOf<HttpKlientError.Timeout>()
+                timeout.metadata.rawRequestString shouldBe """GET ${wiremock.baseUrl()}/treg
                 |Accept: application/json
-            """.trimMargin()
-            timeout.metadata.rawResponseString shouldBe null
+                """.trimMargin()
+                timeout.metadata.rawResponseString shouldBe null
+            }
         }
     }
 
@@ -120,11 +124,12 @@ internal class HttpKlientErrorTest {
                         .withBody("ok"),
                 ),
             )
-            val klient = testHttpKlient(timeout = 50.milliseconds)
+            testHttpKlient(timeout = 50.milliseconds).use { klient ->
 
-            val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/jitter")).swap().getOrNull()!!
+                val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/jitter")).swap().getOrNull()!!
 
-            error.shouldBeInstanceOf<HttpKlientError.Timeout>()
+                error.shouldBeInstanceOf<HttpKlientError.Timeout>()
+            }
         }
     }
 

@@ -52,124 +52,96 @@ internal class FellesHttpPersonklientTest {
 
     @Test
     fun `should be able to serialize non-errors`() {
-        withWireMockServer { wiremock ->
-            wiremock.post {
-                url equalTo "/"
-            } returns {
-                statusCode = 200
-                header = "Content-Type" to "application/json"
-                body = pdlResponse
-            }
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson(json = pdlResponse)
 
-            val pdlClient = FellesHttpPersonklient(
-                endepunkt = wiremock.baseUrl(),
-                clock = fixedClock,
-                connectTimeout = 100.milliseconds,
-            )
-            runTest {
-                pdlClient.graphqlRequest(token, "{}").getOrNull()!!
-            }
+        val pdlClient = FellesHttpPersonklient(
+            endepunkt = "http://pdl.test/graphql",
+            clock = fixedClock,
+            connectTimeout = 100.milliseconds,
+            transport = transport,
+        )
+        runTest {
+            pdlClient.graphqlRequest(token, "{}").getOrNull()!!
         }
     }
 
     @Test
     fun `should be able to serialize errors`() {
-        withWireMockServer { wiremock ->
-            wiremock.post {
-                url equalTo "/"
-            } returns {
-                statusCode = 200
-                header = "Content-Type" to "application/json"
-                body = pdlErrorResponse
-            }
-            val pdlClient = FellesHttpPersonklient(
-                endepunkt = wiremock.baseUrl(),
-                clock = fixedClock,
-                connectTimeout = 100.milliseconds,
-            )
-            runTest {
-                pdlClient.graphqlRequest(token, "body").swap().getOrNull()!! shouldBe UkjentFeil(
-                    errors = listOf(
-                        PdlError(
-                            message = "Validation error of type FieldUndefined: Field 'rettIdentitetErUkjentadsa' in type 'FalskIdentitet' is undefined @ 'hentPerson/falskIdentitet/rettIdentitetErUkjentadsa'",
-                            locations = listOf(PdlErrorLocation(line = 5, column = 7)),
-                            path = null,
-                            extensions = PdlErrorExtension(code = null, classification = "ValidationError"),
-                        ),
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson(json = pdlErrorResponse)
+
+        val pdlClient = FellesHttpPersonklient(
+            endepunkt = "http://pdl.test/graphql",
+            clock = fixedClock,
+            connectTimeout = 100.milliseconds,
+            transport = transport,
+        )
+        runTest {
+            pdlClient.graphqlRequest(token, "body").swap().getOrNull()!! shouldBe UkjentFeil(
+                errors = listOf(
+                    PdlError(
+                        message = "Validation error of type FieldUndefined: Field 'rettIdentitetErUkjentadsa' in type 'FalskIdentitet' is undefined @ 'hentPerson/falskIdentitet/rettIdentitetErUkjentadsa'",
+                        locations = listOf(PdlErrorLocation(line = 5, column = 7)),
+                        path = null,
+                        extensions = PdlErrorExtension(code = null, classification = "ValidationError"),
                     ),
-                )
-            }
+                ),
+            )
         }
     }
 
     @Test
     fun `should handle `() {
         val response = """{ "lol": "lal" }"""
-        withWireMockServer { wiremock ->
-            wiremock.post {
-                url equalTo "/"
-            } returns {
-                statusCode = 200
-                header = "Content-Type" to "application/json"
-                body = response
-            }
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson(json = response)
 
-            val pdlClient = FellesHttpPersonklient(
-                endepunkt = wiremock.baseUrl(),
-                clock = fixedClock,
-                connectTimeout = 100.milliseconds,
-            )
-            runTest {
-                pdlClient.graphqlRequest(token, "body") shouldBe FellesPersonklientError.ResponsManglerData.left()
-            }
+        val pdlClient = FellesHttpPersonklient(
+            endepunkt = "http://pdl.test/graphql",
+            clock = fixedClock,
+            connectTimeout = 100.milliseconds,
+            transport = transport,
+        )
+        runTest {
+            pdlClient.graphqlRequest(token, "body") shouldBe FellesPersonklientError.ResponsManglerData.left()
         }
     }
 
     @Test
     fun `should map invalid json to serialization`() {
         val response = """asd{ "lol": "lal" }"""
-        withWireMockServer { wiremock ->
-            wiremock.post {
-                url equalTo "/"
-            } returns {
-                statusCode = 200
-                header = "Content-Type" to "application/json"
-                body = response
-            }
+        val transport = FakeHttpTransport()
+        transport.leggIKøStatus(statusCode = 200, body = response)
 
-            val pdlClient = FellesHttpPersonklient(
-                endepunkt = wiremock.baseUrl(),
-                clock = fixedClock,
-                connectTimeout = 100.milliseconds,
-            )
-            runTest {
-                pdlClient.graphqlRequest(token, "body").swap().getOrNull()!!.also {
-                    it.shouldBeTypeOf<DeserializationException>()
-                    it.exception.shouldBeTypeOf<tools.jackson.core.exc.StreamReadException>()
-                    it.exception.message shouldContain "Unrecognized token 'asd'"
-                }
+        val pdlClient = FellesHttpPersonklient(
+            endepunkt = "http://pdl.test/graphql",
+            clock = fixedClock,
+            connectTimeout = 100.milliseconds,
+            transport = transport,
+        )
+        runTest {
+            pdlClient.graphqlRequest(token, "body").swap().getOrNull()!!.also {
+                it.shouldBeTypeOf<DeserializationException>()
+                it.exception.shouldBeTypeOf<tools.jackson.core.exc.StreamReadException>()
+                it.exception.message shouldContain "Unrecognized token 'asd'"
             }
         }
     }
 
     @Test
     fun `should handle navn with null in folkeregisterdata`() {
-        withWireMockServer { wiremock ->
-            wiremock.post {
-                url equalTo "/"
-            } returns {
-                statusCode = 200
-                header = "Content-Type" to "application/json"
-                body = pdlResponseManglerFolkeregisterdata
-            }
-            val pdlClient = FellesHttpPersonklient(
-                endepunkt = wiremock.baseUrl(),
-                clock = fixedClock,
-                connectTimeout = 100.milliseconds,
-            )
-            runTest {
-                pdlClient.graphqlRequest(token, "body").getOrNull()!!
-            }
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson(json = pdlResponseManglerFolkeregisterdata)
+
+        val pdlClient = FellesHttpPersonklient(
+            endepunkt = "http://pdl.test/graphql",
+            clock = fixedClock,
+            connectTimeout = 100.milliseconds,
+            transport = transport,
+        )
+        runTest {
+            pdlClient.graphqlRequest(token, "body").getOrNull()!!
         }
     }
 

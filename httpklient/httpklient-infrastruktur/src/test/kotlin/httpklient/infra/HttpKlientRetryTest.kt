@@ -1,10 +1,6 @@
 package no.nav.tiltakspenger.libs.httpklient.infra
 
 import arrow.resilience.Schedule
-import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.get
-import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
-import com.github.tomakehurst.wiremock.stubbing.Scenario
 import io.kotest.assertions.throwables.shouldThrowWithMessage
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContainExactly
@@ -16,7 +12,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.TikkendeTidskilde
 import no.nav.tiltakspenger.libs.common.getOrFail
-import no.nav.tiltakspenger.libs.common.withWireMockServer
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientTidsstempler
 import no.nav.tiltakspenger.libs.httpklient.Tidsgrenser
@@ -30,7 +25,6 @@ import no.nav.tiltakspenger.libs.httpklient.infra.retry.erIdempotent
 import no.nav.tiltakspenger.libs.httpklient.infra.retry.toRetryConfig
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.parallel.ResourceLock
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpTimeoutException
@@ -39,8 +33,6 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
-@ResourceLock("wiremock")
 internal class HttpKlientRetryTest {
     private val uri = URI.create("http://retry.test/ressurs")
     private val okJson = """{"status":"ok","antall":1}"""
@@ -108,27 +100,17 @@ internal class HttpKlientRetryTest {
     }
 
     @Test
-    fun `retry lykkes på andre forsøk ende-til-ende via WireMock`() = runTest {
-        withWireMockServer { wiremock ->
-            wiremock.stubFor(
-                get(urlEqualTo("/y"))
-                    .inScenario("retry-y").whenScenarioStateIs(Scenario.STARTED)
-                    .willReturn(aResponse().withStatus(503))
-                    .willSetStateTo("ok"),
-            )
-            wiremock.stubFor(
-                get(urlEqualTo("/y"))
-                    .inScenario("retry-y").whenScenarioStateIs("ok")
-                    .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(okJson)),
-            )
-            testHttpKlient(retry = Retry.Fast(maksForsøk = 2, delay = ZERO)).use { klient ->
+    fun `retry lykkes på andre forsøk ende-til-ende via FakeHttpTransport`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøStatus(503)
+        transport.leggIKøJson(okJson)
+        val klient = fakeHttpKlient(transport, retry = Retry.Fast(maksForsøk = 2, delay = ZERO))
 
-                val response = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/y")).getOrFail()
+        val response = klient.getJson<TestResponseDto>(URI.create("http://retry.test/y")).getOrFail()
 
-                response.statusCode shouldBe 200
-                response.metadata.attempts shouldBe 2
-            }
-        }
+        response.statusCode shouldBe 200
+        response.metadata.attempts shouldBe 2
+        transport.mottatteKall shouldHaveSize 2
     }
 
     @Test

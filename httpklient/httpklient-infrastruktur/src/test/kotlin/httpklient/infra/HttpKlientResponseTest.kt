@@ -1,19 +1,14 @@
 package no.nav.tiltakspenger.libs.httpklient.infra
 
-import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.get
-import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.getOrFail
-import no.nav.tiltakspenger.libs.common.withWireMockServer
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientResponse
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
@@ -22,8 +17,6 @@ import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import kotlin.concurrent.thread
 
-// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
-@ResourceLock("wiremock")
 internal class HttpKlientResponseTest {
     @Test
     fun `rawResponseString er garantert non-null på suksess fra pipelinen`() = runTest {
@@ -85,43 +78,27 @@ internal class HttpKlientResponseTest {
     }
 
     @Test
-    fun `HttpKlient returnerer UventetStatus for WireMock status 600 med default statusregel`() = runTest {
-        withWireMockServer { wiremock ->
-            wiremock.stubFor(
-                get(urlEqualTo("/status-600")).willReturn(
-                    aResponse()
-                        .withStatus(600)
-                        .withBody("utenfor-standard-range"),
-                ),
-            )
-            testHttpKlient().use { klient ->
+    fun `HttpKlient returnerer UventetStatus for status 600 med default statusregel`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøStatus(600, "utenfor-standard-range")
+        val klient = fakeHttpKlient(transport)
 
-                val error = klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600")).swap().getOrNull()!!
-                val ikke2xx = error as HttpKlientError.UventetStatus
+        val error = klient.getPdf(URI.create("http://response.test/status-600")).swap().getOrNull()!!
+        val ikke2xx = error as HttpKlientError.UventetStatus
 
-                ikke2xx.statusCode shouldBe 600
-                ikke2xx.body shouldBe "utenfor-standard-range"
-                ikke2xx.metadata.rawResponseString shouldBe "utenfor-standard-range"
-                ikke2xx.metadata.statusCode shouldBe 600
-            }
-        }
+        ikke2xx.statusCode shouldBe 600
+        ikke2xx.body shouldBe "utenfor-standard-range"
+        ikke2xx.metadata.rawResponseString shouldBe "utenfor-standard-range"
+        ikke2xx.metadata.statusCode shouldBe 600
     }
 
     @Test
     fun `HttpKlient kan returnere status 600 hvis konsumenten eksplisitt godtar den`() = runTest {
-        withWireMockServer { wiremock ->
-            wiremock.stubFor(
-                get(urlEqualTo("/status-600")).willReturn(
-                    aResponse()
-                        .withStatus(600)
-                        .withBody("utenfor-standard-range"),
-                ),
-            )
-            testHttpKlient().use { klient ->
+        val transport = FakeHttpTransport()
+        transport.leggIKøStatus(600, "utenfor-standard-range")
+        val klient = fakeHttpKlient(transport)
 
-                klient.getPdf(URI.create("${wiremock.baseUrl()}/status-600"), godta = Statusregel.Eksakt(600)).getOrFail().statusCode shouldBe 600
-            }
-        }
+        klient.getPdf(URI.create("http://response.test/status-600"), godta = Statusregel.Eksakt(600)).getOrFail().statusCode shouldBe 600
     }
 }
 

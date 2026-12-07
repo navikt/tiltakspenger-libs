@@ -21,6 +21,13 @@ data class Header(
         }
     }
 
+    /**
+     * Verdien maskeres alltid, ikke bare når [sensitiv] er satt — samme regel som [no.nav.tiltakspenger.libs.httpklient.HttpKlientMetadata.toString] følger for headere.
+     * En glemt `sensitiv = true` skal ikke være nok til å legge et fnr i vanlig logg.
+     */
+    override fun toString(): String =
+        "Header(navn=$navn, verdi=<${verdi.length} tegn, maskert>, sensitiv=$sensitiv)"
+
     companion object {
         private val reserverteHeaderNavn = setOf("content-type", "accept", "authorization", "content-length", "host")
     }

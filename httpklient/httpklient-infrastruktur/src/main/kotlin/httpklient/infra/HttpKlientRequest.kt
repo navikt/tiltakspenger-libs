@@ -28,6 +28,14 @@ internal data class HttpKlientRequest(
     val godta: Statusregel,
     val responsFormat: ResponsFormat,
 ) {
+    /**
+     * Headerverdiene og [body] kan inneholde personopplysninger, så bare headernavnene vises.
+     * [authToken] maskerer seg selv.
+     */
+    override fun toString(): String =
+        "HttpKlientRequest(method=$method, uri=<maskert>, headers=${headers.keys}, sensitiveHeaderNavn=$sensitiveHeaderNavn, " +
+            "body=$body, authToken=$authToken, godta=$godta, responsFormat=$responsFormat)"
+
     sealed interface Body {
         /**
          * `Content-Type`-headeren denne bodyen skal sendes med, eller `null` når det ikke er noen body.
@@ -42,21 +50,34 @@ internal data class HttpKlientRequest(
         /** DTO som serialiseres med `tiltakspenger-libs/json` før sending. */
         data class Json(val value: Any) : Body {
             override val contentType = "application/json"
+
+            /** DTO-en kan inneholde personopplysninger, så bare typen vises. */
+            override fun toString(): String = "Json(value=<${value::class.simpleName}, maskert>)"
         }
 
         /** Ferdigserialisert JSON som sendes verbatim (se [no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson]). */
         data class FerdigJson(val json: String) : Body {
             override val contentType = "application/json"
+
+            override fun toString(): String = "FerdigJson(json=<${json.length} tegn, maskert>)"
         }
 
-        /** Rå tekst (`text/plain`). [sensitiv] maskerer bodyen i `rawRequestString` (f.eks. fnr mot tilgangsmaskinen). */
+        /**
+         * Rå tekst (`text/plain`).
+         * [sensitiv] maskerer bodyen i `rawRequestString` (f.eks. fnr mot tilgangsmaskinen).
+         * `toString` maskerer alltid, uavhengig av [sensitiv].
+         */
         data class Tekst(val tekst: String, val sensitiv: Boolean) : Body {
             override val contentType = "text/plain; charset=utf-8"
+
+            override fun toString(): String = "Tekst(tekst=<${tekst.length} tegn, maskert>, sensitiv=$sensitiv)"
         }
 
         /** Ferdig URL-enkodet `application/x-www-form-urlencoded`-body. */
         data class Form(val enkodet: String) : Body {
             override val contentType = "application/x-www-form-urlencoded"
+
+            override fun toString(): String = "Form(enkodet=<${enkodet.length} tegn, maskert>)"
         }
 
         /**

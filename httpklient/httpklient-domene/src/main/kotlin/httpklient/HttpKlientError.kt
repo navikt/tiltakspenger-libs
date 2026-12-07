@@ -101,6 +101,10 @@ sealed interface HttpKlientError {
             Timeoutfase.Oppkobling -> "Timeout (oppkobling${metadata.tidsgrenser.oppkobling?.let { ", grense $it" } ?: ""})"
             Timeoutfase.Svar -> "Timeout (svar, grense ${metadata.tidsgrenser.svar})"
         }
+
+        /** [throwable] vises bare som klassenavn, siden meldingen kan inneholde personopplysninger — samme begrunnelse som [HttpKlientMetadata.toString]. */
+        override fun toString(): String =
+            "Timeout(throwable=${throwable::class.simpleName}, fase=$fase, metadata=$metadata)"
     }
 
     /**
@@ -113,6 +117,10 @@ sealed interface HttpKlientError {
     ) : IngenRespons {
         override val retryable = true
         override val beskrivelse = "Nettverksfeil"
+
+        /** [throwable] vises bare som klassenavn, siden meldingen kan inneholde personopplysninger — samme begrunnelse som [HttpKlientMetadata.toString]. */
+        override fun toString(): String =
+            "NetworkError(throwable=${throwable::class.simpleName}, metadata=$metadata)"
     }
 
     /**
@@ -126,6 +134,13 @@ sealed interface HttpKlientError {
     ) : RequestIkkeSendt {
         override val retryable = false
         override val beskrivelse = "Ugyldig request"
+
+        /**
+         * [throwable] vises bare som klassenavn — samme begrunnelse som [HttpKlientMetadata.toString].
+         * JDK-en legger blant annet hele URIen i meldingen, og den kan inneholde personopplysninger.
+         */
+        override fun toString(): String =
+            "InvalidRequest(throwable=${throwable::class.simpleName}, metadata=$metadata)"
     }
 
     /**
@@ -139,6 +154,13 @@ sealed interface HttpKlientError {
     ) : RequestIkkeSendt {
         override val retryable = false
         override val beskrivelse = "Kunne ikke serialisere request-body"
+
+        /**
+         * [throwable] vises bare som klassenavn — samme begrunnelse som [HttpKlientMetadata.toString].
+         * Meldingen fra Jackson eller en egen serializer kan sitere verdier fra request-bodyen.
+         */
+        override fun toString(): String =
+            "SerializationError(throwable=${throwable::class.simpleName}, metadata=$metadata)"
     }
 
     /**
@@ -178,9 +200,12 @@ sealed interface HttpKlientError {
         override val retryable = false
         override val beskrivelse = "Kunne ikke lese responsen (status $statusCode)"
 
-        /** [body] er rå respons og hører kun i sikkerlogg — samme begrunnelse som [HttpKlientMetadata.toString]. */
+        /**
+         * [body] er rå respons og hører kun i sikkerlogg — samme begrunnelse som [HttpKlientMetadata.toString].
+         * [throwable] vises bare som klassenavn, fordi Jackson-meldingen siterer verdier fra responsen.
+         */
         override fun toString(): String =
-            "DeserializationError(throwable=$throwable, body=<${body.length} tegn, maskert>, statusCode=$statusCode, metadata=$metadata)"
+            "DeserializationError(throwable=${throwable::class.simpleName}, body=<${body.length} tegn, maskert>, statusCode=$statusCode, metadata=$metadata)"
     }
 
     /**
@@ -194,6 +219,13 @@ sealed interface HttpKlientError {
     ) : RequestIkkeSendt {
         override val retryable = false
         override val beskrivelse = "Kunne ikke hente token"
+
+        /**
+         * [throwable] vises bare som klassenavn — samme begrunnelse som [HttpKlientMetadata.toString].
+         * Meldingen kan gjengi svaret fra tokenendepunktet eller detaljer fra en OBO-veksling.
+         */
+        override fun toString(): String =
+            "AuthError(throwable=${throwable::class.simpleName}, metadata=$metadata)"
     }
 
     /**
@@ -207,6 +239,10 @@ sealed interface HttpKlientError {
     ) : RequestIkkeSendt {
         override val retryable = false
         override val beskrivelse = "Circuit breaker er åpen"
+
+        /** Lik de andre variantene, slik at ingen `toString` i [HttpKlientError] skriver ut en throwable-melding. */
+        override fun toString(): String =
+            "CircuitBreakerOpen(throwable=${throwable::class.simpleName}, metadata=$metadata)"
     }
 }
 
@@ -303,6 +339,7 @@ fun authFeilUtenKall(
  * All HTTP-kontekst hentes fra feilen selv ([HttpKlientError.metadata]), så kalleren bidrar bare med det kalleren vet mer om enn klienten: [operasjon] og [kontekst].
  *
  * En «logghendelse» er paret [logger] (uten personopplysninger) + [sikkerlogg] (med maskert request og lesbar respons) på samme [level], i tråd med resten av kodebasen.
+ * Throwable-en går til vanlig logg som [MaskertThrowable], med klassenavn og stacktrace men uten meldinger, og i sin helhet til sikkerlogg.
  *
  * Linja navngir feilarten ([beskrivelse]) og endepunktet ([HttpKlientMetadata.endepunkt]) eksplisitt.
  * Det er ikke pynt: feil fra `java.net.http` oppstår asynkront på klientens I/O-tråd, så stacktracen inneholder null applikasjonsframes og kan hverken fortelle hvor kallet gikk eller hvem som gjorde det.
@@ -331,7 +368,7 @@ fun HttpKlientError.loggFeil(
         "$start Request: ${metadata.rawRequestString}. Response: ${metadata.rawResponseString}. ResponseHeaders: ${metadata.responseHeaders}."
     if (level == Level.OFF) return
     logger.at(level) {
-        cause = throwable
+        cause = throwable?.let { MaskertThrowable.av(it) }
         message = logMelding
     }
     sikkerlogg.logg(level, throwable) { sikkerMelding }

@@ -227,6 +227,10 @@ Vanlig `logger` skal aldri inneholde PII, mens `Sikkerlogg` kan.
 - **Vanlig logg** får `operasjon`, `kontekst`, feilartens `beskrivelse`, `endepunkt`, `attempts`, `totalDuration`, `statusCode` når serveren svarte, og henvisningen til sikkerloggen — ingenting fra selve requesten eller responsen.
   `loggSuksess` setter i tillegg `tidsgrenser.svar` ved siden av varigheten, slik at «brukt: 4.8s av 5s per forsøk» blir en tidlig varsling lenge før kallet begynner å time ut.
 - **Sikkerlogg** får i tillegg `rawRequestString`, `rawResponseString` og `responseHeaders`.
+- **Throwable** går til vanlig logg med klassenavn og stacktrace, men uten meldinger, også i årsakskjeden.
+  Meldinger fra JDK-en, Jackson og tokenprovidere kan sitere URI, request eller respons, så den fullstendige throwable-en logges bare til sikkerlogg.
+- **`toString()`** på feiltypene, metadata, responsen, headere og request-bodyer maskerer innhold, headerverdier og throwable-meldinger.
+  En `log.error { "$feil" }` lekker derfor ikke personopplysninger, men gir heller ikke mer enn `loggFeil`.
 - **Sensitive headere** (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`) er allerede maskert til `***` i `rawRequestString`, så heller ikke sikkerloggen ser bearer-tokens.
 - **Binært innhold** gjengis som `<binær respons, N bytes>` og lignende, aldri som dekodet tekst.
 

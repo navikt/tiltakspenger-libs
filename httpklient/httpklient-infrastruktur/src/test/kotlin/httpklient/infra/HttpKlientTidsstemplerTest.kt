@@ -1,9 +1,5 @@
 package no.nav.tiltakspenger.libs.httpklient.infra
 
-import com.github.tomakehurst.wiremock.client.WireMock.aResponse
-import com.github.tomakehurst.wiremock.client.WireMock.get
-import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
-import com.github.tomakehurst.wiremock.stubbing.Scenario
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -14,7 +10,6 @@ import no.nav.tiltakspenger.libs.common.fixedClock
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.common.nå
 import no.nav.tiltakspenger.libs.common.stoppedServerUri
-import no.nav.tiltakspenger.libs.common.withWireMockServer
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.KlientAuth
 import no.nav.tiltakspenger.libs.httpklient.infra.retry.Retry
@@ -22,6 +17,7 @@ import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import no.nav.tiltakspenger.libs.httpklient.tidsstempler
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.net.http.HttpTimeoutException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -88,53 +84,44 @@ internal class HttpKlientTidsstemplerTest {
     @Test
     fun `nettverksfeil setter requestSendt men ikke responsMottatt`() = runTest {
         val uri = stoppedServerUri("/stoppet")
-        val klient = testHttpKlient(timeout = 500.milliseconds)
+        testHttpKlient(timeout = 500.milliseconds).use { klient ->
 
-        val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
+            val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
 
-        val tidsstempler = error.shouldBeInstanceOf<HttpKlientError.NetworkError>().metadata.tidsstempler
-        tidsstempler.requestSendt.shouldNotBeNull()
-        tidsstempler.responsMottatt.shouldBeNull()
+            val tidsstempler = error.shouldBeInstanceOf<HttpKlientError.NetworkError>().metadata.tidsstempler
+            tidsstempler.requestSendt.shouldNotBeNull()
+            tidsstempler.responsMottatt.shouldBeNull()
+        }
     }
 
     @Test
     fun `tidsstempler er lesbare via convenience-aksessor på error`() = runTest {
         val uri = stoppedServerUri("/stoppet2")
-        val klient = testHttpKlient(timeout = 500.milliseconds)
+        testHttpKlient(timeout = 500.milliseconds).use { klient ->
 
-        val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
+            val error = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
 
-        error.tidsstempler shouldBe error.metadata.tidsstempler
+            error.tidsstempler shouldBe error.metadata.tidsstempler
+        }
     }
 
     @Test
     fun `respons på første forsøk men timeout på siste gir requestSendt men ikke responsMottatt`() = runTest {
-        withWireMockServer { wiremock ->
-            // Forsøk 1 gir en reell 503-respons; retry-forsøket henger forbi timeouten og gir en feil uten respons.
-            wiremock.stubFor(
-                get(urlEqualTo("/blandet"))
-                    .inScenario("blandet").whenScenarioStateIs(Scenario.STARTED)
-                    .willReturn(aResponse().withStatus(503))
-                    .willSetStateTo("treg"),
-            )
-            wiremock.stubFor(
-                get(urlEqualTo("/blandet"))
-                    .inScenario("blandet").whenScenarioStateIs("treg")
-                    .willReturn(aResponse().withStatus(200).withFixedDelay(3000)),
-            )
-            val klient = testHttpKlient(
-                timeout = 500.milliseconds,
-                retry = Retry.Fast(maksForsøk = 2, delay = Duration.ZERO),
-            )
+        val transport = FakeHttpTransport()
+        transport.leggIKøStatus(503)
+        transport.leggIKøKast(HttpTimeoutException("simulert timeout"))
+        val klient = fakeHttpKlient(
+            transport = transport,
+            retry = Retry.Fast(maksForsøk = 2, delay = Duration.ZERO),
+        )
 
-            val error = klient.getJson<TestResponseDto>(URI.create("${wiremock.baseUrl()}/blandet")).swap().getOrNull()!!
+        val error = klient.getJson<TestResponseDto>(URI.create("http://tid.test/blandet")).swap().getOrNull()!!
 
-            error.metadata.attempts shouldBe 2
-            val tidsstempler = error.metadata.tidsstempler
-            // Selv om forsøk 1 ga en respons, reflekterer metadata det ENDELIGE utfallet — en feil uten respons.
-            tidsstempler.requestSendt.shouldNotBeNull()
-            tidsstempler.responsMottatt.shouldBeNull()
-        }
+        error.metadata.attempts shouldBe 2
+        val tidsstempler = error.metadata.tidsstempler
+        // Selv om forsøk 1 ga en respons, reflekterer metadata det ENDELIGE utfallet — en feil uten respons.
+        tidsstempler.requestSendt.shouldNotBeNull()
+        tidsstempler.responsMottatt.shouldBeNull()
     }
 
     @Test

@@ -62,7 +62,8 @@ internal fun testHttpKlient(
         timeSource = timeSource,
     )
     // Uten transport-argument bygges produksjonstransporten med testens connect-timeout (connect-timeout bor på transporten, ikke i config).
-    return HttpKlient(clock = clock, config = config, transport = transport ?: JavaHttpTransport(connectTimeout = connectTimeout))
+    val effektivTransport = transport ?: JavaHttpTransport(connectTimeout = connectTimeout)
+    return HttpKlient(clock = clock, config = config, transport = effektivTransport)
 }
 
 /** Test-klient over en [FakeHttpTransport] — hele den reelle pipelinen kjører, kun nettverket er byttet ut. */

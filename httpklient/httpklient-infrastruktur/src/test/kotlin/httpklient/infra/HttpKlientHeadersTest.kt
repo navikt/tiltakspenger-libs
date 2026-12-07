@@ -26,8 +26,11 @@ import no.nav.tiltakspenger.libs.httpklient.requestHeader
 import no.nav.tiltakspenger.libs.httpklient.responseHeader
 import no.nav.tiltakspenger.libs.httpklient.responseHeaderValues
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
 import java.net.URI
 
+// WireMock-tester serialiseres: parallell kjøring gir ingen fartsvinst, men skaper CPU-press og ustabile timeouts.
+@ResourceLock("wiremock")
 internal class HttpKlientHeadersTest {
     private val uri = URI.create("http://headers.test/ressurs")
     private val okJson = """{"status":"ok","antall":1}"""
@@ -39,26 +42,27 @@ internal class HttpKlientHeadersTest {
             wiremock.stubFor(
                 get(urlEqualTo("/multi")).willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(okJson)),
             )
-            val klient = testHttpKlient()
+            testHttpKlient().use { klient ->
 
-            val response = klient.getJson<TestResponseDto>(
-                uri = URI.create("${wiremock.baseUrl()}/multi"),
-                headere = listOf(
-                    Header("X-Variant", "alpha"),
-                    Header("X-Variant", "beta"),
-                    Header("X-Variant", "gamma"),
-                ),
-            ).getOrFail()
+                val response = klient.getJson<TestResponseDto>(
+                    uri = URI.create("${wiremock.baseUrl()}/multi"),
+                    headere = listOf(
+                        Header("X-Variant", "alpha"),
+                        Header("X-Variant", "beta"),
+                        Header("X-Variant", "gamma"),
+                    ),
+                ).getOrFail()
 
-            response.metadata.requestHeaders["X-Variant"] shouldBe listOf("alpha", "beta", "gamma")
-            // Verifiser at alle tre verdiene faktisk ble sendt som separate header-linjer på wire.
-            wiremock.verify(
-                1,
-                getRequestedFor(urlEqualTo("/multi"))
-                    .withHeader("X-Variant", equalTo("alpha"))
-                    .withHeader("X-Variant", equalTo("beta"))
-                    .withHeader("X-Variant", equalTo("gamma")),
-            )
+                response.metadata.requestHeaders["X-Variant"] shouldBe listOf("alpha", "beta", "gamma")
+                // Verifiser at alle tre verdiene faktisk ble sendt som separate header-linjer på wire.
+                wiremock.verify(
+                    1,
+                    getRequestedFor(urlEqualTo("/multi"))
+                        .withHeader("X-Variant", equalTo("alpha"))
+                        .withHeader("X-Variant", equalTo("beta"))
+                        .withHeader("X-Variant", equalTo("gamma")),
+                )
+            }
         }
     }
 

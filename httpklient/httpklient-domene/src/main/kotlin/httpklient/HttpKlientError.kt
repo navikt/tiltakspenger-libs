@@ -5,6 +5,7 @@ import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.Level
 import no.nav.tiltakspenger.libs.logging.Sikkerlogg
 import no.nav.tiltakspenger.libs.logging.logg
+import no.nav.tiltakspenger.libs.logging.maskert
 import java.net.URI
 import kotlin.time.Duration
 
@@ -339,7 +340,7 @@ fun authFeilUtenKall(
  * All HTTP-kontekst hentes fra feilen selv ([HttpKlientError.metadata]), så kalleren bidrar bare med det kalleren vet mer om enn klienten: [operasjon] og [kontekst].
  *
  * En «logghendelse» er paret [logger] (uten personopplysninger) + [sikkerlogg] (med maskert request og lesbar respons) på samme [level], i tråd med resten av kodebasen.
- * Throwable-en går til vanlig logg som [MaskertThrowable], med klassenavn og stacktrace men uten meldinger, og i sin helhet til sikkerlogg.
+ * Throwable-en går til vanlig logg maskert med [maskert], med klassenavn og stacktrace men uten meldinger, og i sin helhet til sikkerlogg.
  *
  * Linja navngir feilarten ([beskrivelse]) og endepunktet ([HttpKlientMetadata.endepunkt]) eksplisitt.
  * Det er ikke pynt: feil fra `java.net.http` oppstår asynkront på klientens I/O-tråd, så stacktracen inneholder null applikasjonsframes og kan hverken fortelle hvor kallet gikk eller hvem som gjorde det.
@@ -368,7 +369,7 @@ fun HttpKlientError.loggFeil(
         "$start Request: ${metadata.rawRequestString}. Response: ${metadata.rawResponseString}. ResponseHeaders: ${metadata.responseHeaders}."
     if (level == Level.OFF) return
     logger.at(level) {
-        cause = throwable?.let { MaskertThrowable.av(it) }
+        cause = throwable?.maskert()
         message = logMelding
     }
     sikkerlogg.logg(level, throwable) { sikkerMelding }

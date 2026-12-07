@@ -75,6 +75,7 @@ Vi genererer bevisst **ikke** egen SBOM per jar:
   Tester bruker `fixedClock`/`TikkendeKlokke` fra `test-common`.
 - **JSON:** Bruk delt `objectMapper` fra `json`-modulen — ikke lag egne.
 - **Logging:** Bruk `Sikkerlogg` fra `logging` for sensitive data, ellers `kotlin-logging`.
+  Skal en throwable til vanlig logg, send `throwable.maskert()` fra `logging`, så meldingen bare havner i sikkerlogg.
 - **Imports:** Ingen star imports.
 - **Kommentarer og KDoc:** Én setning per linje.
   Start hver setning på ny linje i stedet for å samle flere setninger i samme linje, slik at diff-er blir små og setninger er lette å flytte/endre.

@@ -1,5 +1,7 @@
 package no.nav.tiltakspenger.libs.httpklient
 
+import arrow.resilience.CircuitBreaker
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -64,8 +66,61 @@ internal class MaskeringTest {
         ).toString()
 
         tekst shouldNotContain "Ola Nordmann"
-        tekst shouldContain "parsefeil"
+        tekst shouldNotContain "parsefeil"
+        tekst shouldContain "throwable=IllegalStateException"
         tekst shouldContain "statusCode=200"
+    }
+
+    @Test
+    fun `ingen variant skriver ut throwable-meldingen`() {
+        val melding = "feil for $fnr"
+        val rejected = CircuitBreaker.ExecutionRejected(
+            melding,
+            CircuitBreaker.State.Closed(CircuitBreaker.OpeningStrategy.Count(1)),
+        )
+        val feil = listOf(
+            HttpKlientError.Timeout(IllegalStateException(melding), Timeoutfase.Svar, metadata()),
+            HttpKlientError.NetworkError(IllegalStateException(melding), metadata()),
+            HttpKlientError.InvalidRequest(IllegalStateException(melding), metadata()),
+            HttpKlientError.SerializationError(IllegalStateException(melding), metadata()),
+            HttpKlientError.DeserializationError(IllegalStateException(melding), personIRespons, 200, metadata()),
+            HttpKlientError.AuthError(IllegalStateException(melding), metadata()),
+            HttpKlientError.CircuitBreakerOpen(rejected, metadata()),
+        )
+
+        feil.forEach {
+            val tekst = it.toString()
+            tekst shouldNotContain fnr
+            tekst shouldContain "throwable=${it.throwableOrNull()!!::class.simpleName}"
+        }
+    }
+
+    @Test
+    fun `MaskertThrowable beholder klassenavn og stacktrace, men ingen meldinger i kjeden`() {
+        val årsak = IllegalArgumentException("ugyldig ident $fnr")
+        val original = IllegalStateException("parsefeil for $fnr", årsak).apply {
+            addSuppressed(RuntimeException("undertrykt $fnr"))
+        }
+        // Syklus i årsakskjeden skal ikke gi evig løkke.
+        årsak.initCause(original)
+
+        val maskert = MaskertThrowable.av(original)
+
+        maskert.stackTraceToString() shouldNotContain fnr
+        maskert.message shouldContain "java.lang.IllegalStateException"
+        maskert.stackTrace shouldBe original.stackTrace
+        maskert.cause!!.message shouldContain "java.lang.IllegalArgumentException"
+        maskert.cause!!.cause.shouldBeNull()
+        maskert.suppressed.single().message shouldContain "java.lang.RuntimeException"
+    }
+
+    @Test
+    fun `HttpKlientResponse viser bare typen på bodyen`() {
+        HttpKlientResponse(200, personIRespons, metadata()).toString().also {
+            it shouldNotContain fnr
+            it shouldContain "body=<String, maskert>"
+        }
+        HttpKlientResponse(204, null, metadata()).toString() shouldContain "body=null"
     }
 
     /** Fnr er allerede en Personopplysning og maskerer seg selv; testen pinner at den garantien gjelder gjennom en omsluttende data class. */

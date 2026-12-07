@@ -37,6 +37,13 @@ data class HttpKlientResponse<out Body>(
     val attempts: Int get() = metadata.attempts
     val attemptDurations: List<Duration> get() = metadata.attemptDurations
     val totalDuration: Duration get() = metadata.totalDuration
+
+    /**
+     * [body] er den deserialiserte responsen og kan inneholde personopplysninger, så bare typen vises — samme begrunnelse som [HttpKlientMetadata.toString].
+     * Rå respons hentes eksplisitt via [rawResponseString] og hører kun i sikkerlogg.
+     */
+    override fun toString(): String =
+        "HttpKlientResponse(statusCode=$statusCode, body=${body?.let { "<${it::class.simpleName}, maskert>" }}, metadata=$metadata)"
 }
 
 /**

@@ -8,6 +8,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.Called
 import io.mockk.mockk
 import io.mockk.slot
@@ -183,7 +184,7 @@ internal class FeilmodellTest {
 
         verify(exactly = 1) { logger.at(Level.ERROR, null, capture(loggingEvent)) }
         val event = KLoggingEventBuilder().apply(loggingEvent.captured)
-        event.cause shouldBe io
+        event.cause.shouldBeInstanceOf<MaskertThrowable>().stackTrace shouldBe io.stackTrace
         event.message shouldBe
             "Feil ved skjermingsoppslag. Saksbehandler Z994321. Timeout (oppkobling, grense 3s) mot " +
             "POST https://skjermede-personer-pip.test/skjermet. forsøk: 1, brukt: 0s. Se sikkerlogg for mer kontekst."

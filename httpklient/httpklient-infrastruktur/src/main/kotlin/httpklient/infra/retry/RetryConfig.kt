@@ -61,10 +61,16 @@ internal sealed interface AttemptOutcome {
      */
     data class Timeout(override val throwable: Throwable, val fase: Timeoutfase) : Failure {
         override val retryable: Boolean get() = true
+
+        /** [throwable] vises bare som klassenavn, siden meldingen kan inneholde personopplysninger. */
+        override fun toString(): String = "Timeout(throwable=${throwable::class.simpleName}, fase=$fase)"
     }
 
     /** Andre nettverks-/IO-feil. */
     data class NetworkError(override val throwable: Throwable) : Failure {
         override val retryable: Boolean get() = true
+
+        /** [throwable] vises bare som klassenavn, siden meldingen kan inneholde personopplysninger. */
+        override fun toString(): String = "NetworkError(throwable=${throwable::class.simpleName})"
     }
 }

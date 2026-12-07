@@ -1,7 +1,6 @@
 package no.nav.tiltakspenger.libs.httpklient
 
 import arrow.resilience.CircuitBreaker
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -93,25 +92,6 @@ internal class MaskeringTest {
             tekst shouldNotContain fnr
             tekst shouldContain "throwable=${it.throwableOrNull()!!::class.simpleName}"
         }
-    }
-
-    @Test
-    fun `MaskertThrowable beholder klassenavn og stacktrace, men ingen meldinger i kjeden`() {
-        val årsak = IllegalArgumentException("ugyldig ident $fnr")
-        val original = IllegalStateException("parsefeil for $fnr", årsak).apply {
-            addSuppressed(RuntimeException("undertrykt $fnr"))
-        }
-        // Syklus i årsakskjeden skal ikke gi evig løkke.
-        årsak.initCause(original)
-
-        val maskert = MaskertThrowable.av(original)
-
-        maskert.stackTraceToString() shouldNotContain fnr
-        maskert.message shouldContain "java.lang.IllegalStateException"
-        maskert.stackTrace shouldBe original.stackTrace
-        maskert.cause!!.message shouldContain "java.lang.IllegalArgumentException"
-        maskert.cause!!.cause.shouldBeNull()
-        maskert.suppressed.single().message shouldContain "java.lang.RuntimeException"
     }
 
     @Test

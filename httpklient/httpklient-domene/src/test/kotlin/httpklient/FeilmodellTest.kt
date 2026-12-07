@@ -14,6 +14,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import no.nav.tiltakspenger.libs.common.FnrGenerator
+import no.nav.tiltakspenger.libs.logging.MaskertThrowable
 import no.nav.tiltakspenger.libs.logging.Sikkerlogg
 import org.junit.jupiter.api.Test
 import java.io.IOException

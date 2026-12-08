@@ -12,7 +12,10 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import no.nav.tiltakspenger.libs.common.fixedClock
+import org.apache.kafka.clients.consumer.Consumer
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.consumer.ConsumerRecords
+import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.common.TopicPartition
 import org.apache.kafka.common.header.internals.RecordHeader
 import org.apache.kafka.common.serialization.StringDeserializer
@@ -45,6 +48,7 @@ class ManagedKafkaConsumerTest {
     ) : KLogger {
         val meldinger = ConcurrentLinkedQueue<String>()
         val advarsler = ConcurrentLinkedQueue<String>()
+        val feil = ConcurrentLinkedQueue<String>()
 
         override fun isLoggingEnabledFor(level: Level, marker: Marker?): Boolean = true
 
@@ -53,6 +57,7 @@ class ManagedKafkaConsumerTest {
             val melding = hendelse.message ?: return
             meldinger.add(melding)
             if (level == Level.WARN) advarsler.add(melding)
+            if (level == Level.ERROR) feil.add(melding)
         }
     }
 
@@ -606,6 +611,38 @@ class ManagedKafkaConsumerTest {
     }
 
     @Test
+    fun `ManagedKafkaConsumer - CancellationException i consumeLoop propagerer uten å logges som feil`() {
+        val topic = nyttTopic()
+        val fanger = Loggfanger("kansellering-test")
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value")
+        }
+
+        val consumer = lagConsumer(
+            topic = topic,
+            fake = fake,
+            initialBackoffDelayMillis = 30_000L,
+            baseBackoffDelayMillis = 1_000L,
+            log = fanger,
+        ) { _, _ ->
+            error("utløs backoff før kansellering")
+        }
+        val jobb = consumer.run()
+
+        runBlocking {
+            eventually(EVENTUALLY_GRENSE) {
+                fanger.meldinger.any { "delaying " in it } shouldBe true
+            }
+            jobb.cancel()
+            jobb.join()
+        }
+
+        jobb.isCancelled shouldBe true
+        fake.erLukket shouldBe true
+        fanger.feil.any { "Something went wrong with consumer" in it } shouldBe false
+    }
+
+    @Test
     fun `ManagedKafkaConsumer - feil i poll gir backoff som nullstilles etter vellykket tom poll`() {
         val topic = nyttTopic()
         val skalFeile = AtomicBoolean(true)
@@ -705,6 +742,69 @@ class ManagedKafkaConsumerTest {
             runBlocking {
                 eventually(EVENTUALLY_GRENSE) {
                     jobb.isCompleted shouldBe true
+                }
+            }
+        } finally {
+            consumer.stop()
+        }
+    }
+
+    @Test
+    fun `ManagedKafkaConsumer - seekToBatchStart ignorerer partisjon med tom record-liste ved feil`() {
+        val topic = nyttTopic()
+        val feiletFørste = AtomicBoolean(false)
+        val konsumert = AtomicBoolean(false)
+        val fake = FakeKafkaConsumer<String, String>().apply {
+            leggTil(topic = topic, key = "key", value = "value", partition = 0)
+        }
+        val tomPartisjon = TopicPartition(topic, 1)
+        val sendtTomPartisjon = AtomicBoolean(false)
+        val consumerMedTomPartisjon = object : Consumer<String, String> by fake {
+            override fun poll(timeout: Duration): ConsumerRecords<String, String> {
+                val records = fake.poll(timeout)
+                if (!records.isEmpty && sendtTomPartisjon.compareAndSet(false, true)) {
+                    val aktivPartisjon = TopicPartition(topic, 0)
+                    return ConsumerRecords(
+                        mapOf(
+                            tomPartisjon to emptyList(),
+                            aktivPartisjon to records.records(aktivPartisjon),
+                        ),
+                        mapOf(
+                            tomPartisjon to OffsetAndMetadata(0L),
+                            aktivPartisjon to OffsetAndMetadata(1L),
+                        ),
+                    )
+                }
+                return records
+            }
+        }
+
+        val consumer = ManagedKafkaConsumer<String, String>(
+            topic = topic,
+            consumerFactory = { consumerMedTomPartisjon },
+            pollDuration = testPollDuration,
+            shutdownTimeout = testShutdownTimeout,
+            kanLoggeKey = true,
+            baseBackoffDelayMillis = testBaseBackoffDelayMillis,
+            initialBackoffDelayMillis = testInitialBackoffDelayMillis,
+            log = testLogger,
+            onRecordsPolled = {},
+            clock = fixedClock,
+            meterRegistry = nyttMeterRegistry(),
+            consumeRecord = null,
+            consume = { _, _ ->
+                if (feiletFørste.compareAndSet(false, true)) {
+                    error("utløs seekToBatchStart")
+                }
+                konsumert.set(true)
+            },
+        )
+        consumer.run()
+
+        try {
+            runBlocking {
+                eventually(EVENTUALLY_GRENSE) {
+                    konsumert.get() shouldBe true
                 }
             }
         } finally {

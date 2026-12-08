@@ -72,7 +72,11 @@ internal fun HttpKlientRequest.toJavaHttpRequest(
         builder
             .method(
                 method.name,
-                materialisertBody.bytes?.let { HttpRequest.BodyPublishers.ofByteArray(it) } ?: HttpRequest.BodyPublishers.noBody(),
+                if (materialisertBody.bytes != null) {
+                    HttpRequest.BodyPublishers.ofByteArray(materialisertBody.bytes)
+                } else {
+                    HttpRequest.BodyPublishers.noBody()
+                },
             )
             .build()
             .let {

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /** Simple stand-in for a repo-specific IdGenerators, used to verify the generic parameter. */
@@ -166,21 +167,24 @@ class TestDatabaseManagerTest {
         val executor = Executors.newFixedThreadPool(threads)
         val results = ConcurrentHashMap<Int, String>()
 
-        (0 until threads).forEach { i ->
-            executor.submit {
-                try {
-                    manager.withMigratedDb { _, _, _ ->
-                        val value = "thread_$i"
-                        insertRow(manager.dataSource(runIsolated = false), value)
-                        results[i] = value
+        try {
+            (0 until threads).forEach { i ->
+                executor.submit {
+                    try {
+                        manager.withMigratedDb { _, _, _ ->
+                            val value = "thread_$i"
+                            insertRow(manager.dataSource(runIsolated = false), value)
+                            results[i] = value
+                        }
+                    } finally {
+                        latch.countDown()
                     }
-                } finally {
-                    latch.countDown()
                 }
             }
+            latch.await(30, TimeUnit.SECONDS) shouldBe true
+        } finally {
+            executor.shutdownNow()
         }
-        latch.await()
-        executor.shutdown()
 
         results shouldHaveSize threads
         // All values should be present in the database

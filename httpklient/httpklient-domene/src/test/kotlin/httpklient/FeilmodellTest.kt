@@ -192,6 +192,17 @@ internal class FeilmodellTest {
     }
 
     @Test
+    fun `Timeout i oppkoblingsfase utelater grense i beskrivelsen når oppkoblingsgrense ikke er satt`() {
+        val timeout = HttpKlientError.Timeout(
+            throwable = io,
+            fase = Timeoutfase.Oppkobling,
+            metadata = tomMetadata(tidsgrenser = Tidsgrenser(svar = 5.seconds, oppkobling = null)),
+        )
+
+        timeout.beskrivelse shouldBe "Timeout (oppkobling)"
+    }
+
+    @Test
     fun `loggFeil tar med status når serveren faktisk svarte, og skjuler URIen når klienten ikke har frikjent den`() {
         val logger = testLogger()
         val loggingEvent = slot<KLoggingEventBuilder.() -> Unit>()

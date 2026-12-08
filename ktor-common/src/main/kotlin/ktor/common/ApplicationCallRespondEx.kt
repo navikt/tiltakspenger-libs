@@ -24,6 +24,17 @@ suspend inline fun ApplicationCall.respondJsonString(
     )
 }
 
+@PublishedApi
+internal suspend fun ApplicationCall.respondJsonInternt(
+    value: Any,
+    status: HttpStatusCode,
+) {
+    require(value !is String) {
+        "Bruk respondJsonString(json = ...) for ferdigserialiserte strenger"
+    }
+    respondJsonString(json = serialize(value), status = status)
+}
+
 /**
  * Defaulter til 200 OK og Content-Type: application/json; charset=UTF-8
  * @throws IllegalArgumentException hvis T er String.
@@ -33,10 +44,7 @@ suspend inline fun <reified T : Any> ApplicationCall.respondJson(
     value: T,
     status: HttpStatusCode = HttpStatusCode.OK,
 ) {
-    require(value !is String) {
-        "Bruk respondJsonString(json = ...) for ferdigserialiserte strenger"
-    }
-    respondJsonString(json = serialize(value), status = status)
+    respondJsonInternt(value = value, status = status)
 }
 
 /** Denne er lagt til for å få compile feil istedenfor runtime feil */

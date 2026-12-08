@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -27,4 +29,8 @@ dependencies {
 
 tasks.withType<Jar> {
     archiveBaseName.set("httpklient-infrastruktur")
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }

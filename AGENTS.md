@@ -27,8 +27,7 @@ Teamet tilpasser egne tjenester ved oppgradering til ny versjon.
     - `no.nav.tiltakspenger.bibliotek` — grunnkonvensjonen pluss `java-library`, sources-jar og publisering til GitHub Packages.
       Alle bibliotekmodulene bruker denne; `versjonskatalog` og `plattform` publiserer andre artefakttyper og bruker `no.nav.tiltakspenger.publisering` direkte.
     - `no.nav.tiltakspenger.dekning` — Kover med krav om full linjedekning, koblet på `check`.
-      Brukes av `arenatiltak-dtos`, `httpklient-domene`, `httpklient-infrastruktur`, `jobber`, `json`, `kafka`, `kafka-avro`, `ktor-common`, `ktor-test-common`, `meldekort-dtos`, `personklient-infrastruktur`, `test-common`, `texas` og begge `tiltaksdeltakelse`-modulene.
-      Grendekning trappes opp per modul, se under.
+      Brukes av alle 15 Kover-modulene (`arenatiltak-dtos`, `httpklient-domene`, `httpklient-infrastruktur`, `jobber`, `json`, `kafka`, `kafka-avro`, `ktor-common`, `ktor-test-common`, `meldekort-dtos`, `personklient-infrastruktur`, `test-common`, `texas` og begge `tiltaksdeltakelse`-modulene), som nå kjører med `Grendekning.KREVES`.
     - `no.nav.tiltakspenger.githooks` — installerer `.gitHooks/` i `.git/hooks/`.
       Ligger på rotprosjektet, siden hooks er per utsjekk.
 
@@ -36,10 +35,10 @@ Teamet tilpasser egne tjenester ved oppgradering til ny versjon.
   Modulen trapper opp i sitt eget tempo med `dekning { grener = ... }`:
     - `Grendekning.AV` (standard) — ingen grenregel.
     - `Grendekning.RAPPORTER` — avviket logges som advarsel, bygget forblir grønt.
-      Bruk dette til å se gapet før gaten smekker igjen.
+      Bruk dette til å se gapet før gaten aktiveres.
     - `Grendekning.KREVES` — gate, bygget feiler under terskelen.
 
-  `dekning { grenterskel = 90 }` senker terskelen fra 100 og gir en skralle: det modulen allerede har oppnådd, kan ikke falle tilbake mens gapet lukkes.
+  `dekning { grenterskel = 90 }` senker terskelen fra 100 og hindrer tilbakegang: det modulen allerede har oppnådd, kan ikke falle tilbake mens gapet lukkes.
   Grenregelen ligger i rapportvarianten `grendekning` med egen task `koverVerifyGrendekning`, fordi Kovers `warningInsteadOfFailure` gjelder hele verify-blokka — lå den sammen med linjeregelen, ville `RAPPORTER` myket opp linjegaten også.
 
   Plugin- og bibliotekversjoner er sentralisert i `gradle/libs.versions.toml`, som `build-logic` leser fra samme fil.
@@ -162,7 +161,7 @@ Hvis du finner deg selv i å legge til en standardverdi for å få ødelagte/man
 ### Stale coverage-data (kover) og cache-invalidering
 
 Feiler `koverVerify` på kode endringen ikke har vært i nærheten av (typisk etter flytting av filer/moduler), er det nesten alltid stale coverage-data — ikke reell dekningsendring.
-Fasit lokalt: `./gradlew clean check --no-build-cache` — merk at `clean check` alene ikke hjelper, siden build-cachen restorer de gamle resultatene.
+Fasit lokalt: `./gradlew clean check --no-build-cache` — merk at `clean check` alene ikke hjelper, siden build-cachen gjenoppretter de gamle resultatene.
 Ikke senk `minBound`-gulv på grunnlag av et kover-tall som ikke er verifisert med kald kjøring.
 Skjer det samme på GitHub-bygget, slett Gradle build-cachen for repoet (dependency-cachene kan stå):
 

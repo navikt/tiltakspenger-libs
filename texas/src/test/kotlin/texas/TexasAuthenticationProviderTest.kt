@@ -1,11 +1,14 @@
 package no.nav.tiltakspenger.libs.texas
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.jackson3.JacksonConverter
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
+import io.ktor.server.auth.AuthenticationContext
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.authentication
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
@@ -15,7 +18,9 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.auth.test.core.JwtGenerator
 import no.nav.tiltakspenger.libs.common.FnrGenerator
@@ -296,6 +301,28 @@ class TexasAuthenticationProviderTest {
             appMedTexasAuth(IdentityProvider.TOKENX, texasClient = texasClient)
             defaultRequest(HttpMethod.GET, "/some-path").statusCode shouldBe 401
         }
+    }
+
+    @Test
+    fun `CancellationException ved introspeksjon propagerer og fanges ikke som auth-feil`() = runTest {
+        val texasClient = mockk<TexasClient>()
+        coEvery { texasClient.introspectToken(any(), IdentityProvider.TOKENX) } throws CancellationException("avbrutt")
+        val provider = TexasAuthenticationProvider(
+            TexasAuthenticationProvider.Config(
+                name = IdentityProvider.TOKENX.value,
+                texasClient = texasClient,
+                identityProvider = IdentityProvider.TOKENX,
+            ),
+        )
+        val call = mockk<ApplicationCall>(relaxed = true) {
+            every { request.headers[HttpHeaders.Authorization] } returns "Bearer gyldig-token"
+        }
+        val context = AuthenticationContext(call)
+
+        shouldThrow<CancellationException> {
+            provider.onAuthenticate(context)
+        }
+        context.allFailures shouldBe emptyList()
     }
 
     @Test

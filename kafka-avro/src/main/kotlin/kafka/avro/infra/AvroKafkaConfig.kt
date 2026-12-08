@@ -30,7 +30,7 @@ class AvroKafkaConfig(
     ) + mapOf(
         "schema.registry.url" to schemaRegistryUrl,
         "specific.avro.reader" to useSpecificAvroReader,
-    ) + (basicAuth?.tilConfig() ?: emptyMap())
+    ) + if (basicAuth != null) basicAuth.tilConfig() else emptyMap()
 
     companion object {
         /**

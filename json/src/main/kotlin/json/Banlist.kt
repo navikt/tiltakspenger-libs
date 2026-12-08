@@ -237,8 +237,8 @@ internal fun banlistModule(): SimpleModule {
  * Brukes av [serialize] for å gi en ren [IllegalArgumentException] med tydelig stacktrace — Jackson-stien fanger fortsatt opp nestede tilfeller.
  */
 @PublishedApi
-internal fun krevIkkeBannlistet(value: Any?, enforceBanlist: Boolean) {
-    if (!enforceBanlist || value == null) return
+internal fun krevIkkeBannlyst(value: Any, enforceBanlist: Boolean) {
+    if (!enforceBanlist) return
     val entry = BANLIST.firstOrNull { it.type.isInstance(value) } ?: return
     throw IllegalArgumentException(entry.grunn)
 }

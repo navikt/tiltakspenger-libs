@@ -31,10 +31,11 @@ internal fun AttemptOutcome.Failure.toHttpKlientError(metadata: HttpKlientMetada
     is AttemptOutcome.NetworkError -> HttpKlientError.NetworkError(throwable = throwable, metadata = metadata)
 }
 
-private fun Throwable.unwrapCompletionException(): Throwable {
-    return when (this) {
-        is CompletionException -> cause?.unwrapCompletionException() ?: this
-        is ExecutionException -> cause?.unwrapCompletionException() ?: this
-        else -> this
+private fun Throwable.unwrapCompletionException(): Throwable = when (this) {
+    is CompletionException, is ExecutionException -> {
+        val årsak = cause
+        if (årsak != null) årsak.unwrapCompletionException() else this
     }
+
+    else -> this
 }

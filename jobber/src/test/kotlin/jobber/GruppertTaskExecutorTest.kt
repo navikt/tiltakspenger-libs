@@ -21,6 +21,9 @@ import kotlinx.coroutines.withTimeout
 import no.nav.tiltakspenger.libs.common.CorrelationId
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
@@ -848,5 +851,168 @@ internal class GruppertTaskExecutorTest {
         }
 
         fanger.meldinger.any { it.startsWith("Feil ved kjøring av task i gruppe 'gruppe'") } shouldBe true
+    }
+
+    @Test
+    fun `seriell loop hopper over runde uten å logge ingen-arbeid når klokken justeres bakover`() {
+        val fanger = Loggfanger("tom-due-test")
+        val kjøringer = AtomicInteger(0)
+        val klokkeKall = AtomicInteger(0)
+        val startTid = Instant.parse("2026-01-01T00:00:00Z")
+        val testKlokke = object : Clock() {
+            override fun getZone(): ZoneId = ZoneOffset.UTC
+            override fun withZone(zone: ZoneId): Clock = this
+            override fun instant(): Instant = when (klokkeKall.incrementAndGet()) {
+                1, 2 -> startTid
+
+                // Klokken hopper bakover rett etter første ventetid, slik at ingen grupper er due.
+                3 -> startTid.minusSeconds(1)
+
+                else -> startTid.plusMillis(100)
+            }
+        }
+        val executor = GruppertTaskExecutor.startJob(
+            runCheckFactory = alltidLeder(),
+            mdcCallIdKey = "test",
+            clock = testKlokke,
+            meterRegistry = nyttMeterRegistry(),
+            logger = fanger,
+            grupper = nonEmptyListOf(
+                TaskGruppe(
+                    navn = "gruppe",
+                    intervall = 20.milliseconds,
+                    tasks = nonEmptyListOf({
+                        kjøringer.incrementAndGet()
+                        TaskResultat.Ferdig
+                    }),
+                    initialDelay = 10.milliseconds,
+                ),
+            ),
+        )
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringer.get() shouldBeGreaterThanOrEqualTo 1
+                }
+            }
+        } finally {
+            executor.stop()
+        }
+
+        fanger.meldinger.any { it.startsWith("Ingen av jobbene hadde arbeid") } shouldBe false
+    }
+
+    @Test
+    fun `enableDebuggingLogging false undertrykker debug-logging ved hoppet over, ingen arbeid og normal varighet`() {
+        val fanger = Loggfanger("ingen-debug-logging-test")
+        val ledersjekker = AtomicInteger(0)
+        val ikkeLeder = RunCheckFactory(
+            leaderPodLookup = object : LeaderPodLookup {
+                override fun amITheLeader(localHostName: String) = false.right().also {
+                    ledersjekker.incrementAndGet()
+                }
+            },
+            isReady = { true },
+        )
+        val ikkeLederExecutor = GruppertTaskExecutor.startJob(
+            runCheckFactory = ikkeLeder,
+            mdcCallIdKey = "test",
+            clock = clock,
+            meterRegistry = nyttMeterRegistry(),
+            logger = fanger,
+            enableDebuggingLogging = false,
+            grupper = nonEmptyListOf(
+                TaskGruppe(navn = "seriell", intervall = 20.milliseconds, tasks = nonEmptyListOf(ferdig), initialDelay = 5.milliseconds),
+                TaskGruppe(navn = "parallell", intervall = 20.milliseconds, tasks = nonEmptyListOf(ferdig), initialDelay = 5.milliseconds, kjøremodus = Kjøremodus.PARALLELT),
+            ),
+        )
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    ledersjekker.get() shouldBeGreaterThanOrEqualTo 4
+                }
+            }
+        } finally {
+            ikkeLederExecutor.stop()
+        }
+
+        val medArbeidKjøringer = AtomicInteger(0)
+        val utenArbeidKjøringer = AtomicInteger(0)
+        val aktivExecutor = GruppertTaskExecutor.startJob(
+            runCheckFactory = alltidLeder(),
+            mdcCallIdKey = "test",
+            clock = clock,
+            meterRegistry = nyttMeterRegistry(),
+            logger = fanger,
+            enableDebuggingLogging = false,
+            grupper = nonEmptyListOf(
+                TaskGruppe(
+                    navn = "medArbeid",
+                    intervall = 20.milliseconds,
+                    tasks = nonEmptyListOf({
+                        medArbeidKjøringer.incrementAndGet()
+                        TaskResultat.Ferdig
+                    }),
+                    initialDelay = 5.milliseconds,
+                ),
+                TaskGruppe(
+                    navn = "parallellUtenArbeid",
+                    intervall = 20.milliseconds,
+                    tasks = nonEmptyListOf({
+                        utenArbeidKjøringer.incrementAndGet()
+                        TaskResultat.IngenArbeid
+                    }),
+                    initialDelay = 5.milliseconds,
+                    kjøremodus = Kjøremodus.PARALLELT,
+                ),
+            ),
+        )
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    medArbeidKjøringer.get() shouldBeGreaterThanOrEqualTo 2
+                    utenArbeidKjøringer.get() shouldBeGreaterThanOrEqualTo 2
+                }
+            }
+        } finally {
+            aktivExecutor.stop()
+        }
+
+        fanger.meldinger.any { it.contains("hoppes over") } shouldBe false
+        fanger.meldinger.any { it.contains("hadde ikke arbeid") } shouldBe false
+        fanger.meldinger.any { it.matches(Regex("""Jobben 'medArbeid' brukte \d+ ms\.""")) } shouldBe false
+    }
+
+    @Test
+    fun `feil i oppfølgingsbatch under kontinuerlig drenering avslutter dreneringen uten å registrere den som vellykket`() {
+        val kjøringer = AtomicInteger(0)
+        val task: suspend (CorrelationId) -> TaskResultat = { _ ->
+            if (kjøringer.incrementAndGet() == 1) TaskResultat.MerArbeid else TaskResultat.Feilet
+        }
+        val executor = GruppertTaskExecutor.startJob(
+            runCheckFactory = alltidLeder(),
+            mdcCallIdKey = "test",
+            clock = clock,
+            meterRegistry = nyttMeterRegistry(),
+            grupper = nonEmptyListOf(
+                TaskGruppe(
+                    navn = "drener-feil",
+                    intervall = 10.seconds,
+                    tasks = nonEmptyListOf(task),
+                    kjøremodus = Kjøremodus.PARALLELT,
+                    initialDelay = 5.milliseconds,
+                    kjørKontinuerligTilTom = true,
+                ),
+            ),
+        )
+        try {
+            runBlocking {
+                eventually(10.seconds) {
+                    kjøringer.get() shouldBe 2
+                }
+            }
+        } finally {
+            executor.stop()
+        }
     }
 }

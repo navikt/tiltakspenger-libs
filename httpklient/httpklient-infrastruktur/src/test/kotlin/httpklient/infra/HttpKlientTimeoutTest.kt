@@ -127,8 +127,8 @@ internal class HttpKlientTimeoutTest {
     @Test
     fun `connect-timeout og request-timeout klassifiseres til hver sin fase`() = runBlocking {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(HttpConnectTimeoutException("HTTP connect timed out"))
-        transport.leggIKøKast(HttpTimeoutException("request timed out"))
+        transport.leggIKøException(HttpConnectTimeoutException("HTTP connect timed out"))
+        transport.leggIKøException(HttpTimeoutException("request timed out"))
         val klient = fakeHttpKlient(transport)
 
         klient.getPdf(URI.create("http://test/en")).swap().getOrNull()!!
@@ -142,7 +142,7 @@ internal class HttpKlientTimeoutTest {
     @Test
     fun `timeout-beskrivelsen navngir grensa som brøt`() = runBlocking {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(HttpTimeoutException("request timed out"))
+        transport.leggIKøException(HttpTimeoutException("request timed out"))
         val klient = fakeHttpKlient(transport)
 
         klient.getPdf(URI.create("http://test/en")).swap().getOrNull()!!

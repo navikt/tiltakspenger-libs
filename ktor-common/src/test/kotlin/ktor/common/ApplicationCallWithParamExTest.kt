@@ -1,5 +1,6 @@
 package no.nav.tiltakspenger.libs.ktor.common
 
+import io.github.oshai.kotlinlogging.KLogger
 import io.kotest.assertions.json.shouldEqualJson
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
@@ -623,6 +624,68 @@ internal class ApplicationCallWithParamExTest {
             response.status shouldBe HttpStatusCode.BadRequest
             response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
             response.bodyAsText() shouldEqualJson """{"melding":"Missing number","kode":"missing_number"}"""
+        }
+    }
+
+    @Test
+    fun `with-hjelpere håndterer både satt logger og null logger`() {
+        for (logger: KLogger? in listOf(DEFAULT_APPLICATION_CALL_EX_LOGGER, null)) {
+            testApplication {
+                routing {
+                    post("/body") {
+                        call.withBody<TestRequestBody>(logger = logger) { body ->
+                            call.respondJsonString(json = """{"name":"${body.name}"}""")
+                        }
+                    }
+                    get("/param/{value}") {
+                        call.withValidParam(
+                            paramName = "value",
+                            parse = { it.toInt() },
+                            errorMessage = "Invalid number",
+                            errorCode = "invalid_number",
+                            logger = logger,
+                        ) { value ->
+                            call.respondJsonString(json = """{"value":$value}""")
+                        }
+                    }
+                    get("/behandling/{behandlingId}") {
+                        call.withRammebehandlingId(logger = logger) { id ->
+                            call.respondJsonString(json = """{"id":"$id"}""")
+                        }
+                    }
+                    get("/sak/{sakId}") {
+                        call.withSakId(logger = logger) { id ->
+                            call.respondJsonString(json = """{"id":"$id"}""")
+                        }
+                    }
+                    get("/søknad/{søknadId}") {
+                        call.withSøknadId(logger = logger) { id ->
+                            call.respondJsonString(json = """{"id":"$id"}""")
+                        }
+                    }
+                    get("/meldekort/{meldekortId}") {
+                        call.withMeldekortId(logger = logger) { id ->
+                            call.respondJsonString(json = """{"id":"$id"}""")
+                        }
+                    }
+                    get("/vedtak/{vedtakId}") {
+                        call.withVedtakId(logger = logger) { id ->
+                            call.respondJsonString(json = """{"id":"$id"}""")
+                        }
+                    }
+                }
+
+                client.post("/body") {
+                    contentType(ContentType.Application.Json)
+                    setBody("not json")
+                }.status shouldBe HttpStatusCode.BadRequest
+                client.get("/param/not-a-number").status shouldBe HttpStatusCode.BadRequest
+                client.get("/behandling/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/sak/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/søknad/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/meldekort/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/vedtak/ugyldig").status shouldBe HttpStatusCode.BadRequest
+            }
         }
     }
 

@@ -311,9 +311,13 @@ internal class JacksonBanlistTest {
         ) shouldBe mapOf("x" to ("a" to 1))
         // *Nullable-varianter:
         deserializeListNullable<Pair<String, Int>>(null, enforceBanlist = false) shouldBe null
+        deserializeListNullable<Pair<String, Int>>("""[{"first":"a","second":1}]""", enforceBanlist = false) shouldBe listOf("a" to 1)
         deserializeMapNullable<String, Pair<String, Int>>(null, enforceBanlist = false) shouldBe null
+        deserializeMapNullable<String, Pair<String, Int>>("""{"x":{"first":"a","second":1}}""", enforceBanlist = false) shouldBe mapOf("x" to ("a" to 1))
         deserializeNullable<Pair<String, Int>>(null, enforceBanlist = false) shouldBe null
+        deserializeNullable<Pair<String, Int>>("""{"first":"a","second":1}""", enforceBanlist = false) shouldBe ("a" to 1)
         serializeNullable(null, enforceBanlist = false) shouldBe null
+        serializeNullable("a" to 1, enforceBanlist = false) shouldBe """{"first":"a","second":1}"""
         // List<T>.serialize() receiver:
         listOf("a" to 1).serialize(enforceBanlist = false) shouldBe """[{"first":"a","second":1}]"""
     }
@@ -325,7 +329,7 @@ internal class JacksonBanlistTest {
 
     @Test
     fun `Result-success unwrappes silent uten banlist — dokumenterer hvorfor banet`() {
-        // Akkurat denne adferden er hvorfor Result er bannlistet: success(42) blir til "42" på wire.
+        // Akkurat denne adferden er hvorfor Result er bannlyst: success(42) blir til "42" på wire.
         // Man kan ikke skille det fra en Int 42 ved deserialisering — uforutsigbart.
         serialize(Result.success(42), enforceBanlist = false) shouldBe "42"
     }
@@ -404,6 +408,14 @@ internal class JacksonBanlistTest {
         }
     }
 
+    @Test
+    fun `Collection og Map som også implementerer en bannlyst type kaster ved serialisering og deserialisering`() {
+        assertKaster("Iterator") { serialize(MedBannlystCollection(BannlystCollection())) }
+        assertKaster("Iterator") { serialize(MedBannlystMap(BannlystMap())) }
+        assertKaster("Iterator") { deserialize<BannlystCollection>("[]") }
+        assertKaster("Iterator") { deserialize<BannlystMap>("{}") }
+    }
+
     // ------ Banlist-konsistens ------
     @Test
     fun `BANLIST inneholder alle forventede typer`() {
@@ -452,3 +464,17 @@ private data class MedThread(val navn: String, val tråd: Thread)
 private data class MedFile(val navn: String, val fil: File)
 private data class MedRegex(val navn: String, val mønster: Regex)
 private data class MedMapNøkkel(val navn: String, val nøkler: Map<Pair<String, Int>, String>)
+private class BannlystCollection :
+    ArrayList<String>(),
+    Iterator<String> {
+    override fun hasNext(): Boolean = false
+    override fun next(): String = throw NoSuchElementException()
+}
+private class BannlystMap :
+    HashMap<String, String>(),
+    Iterator<String> {
+    override fun hasNext(): Boolean = false
+    override fun next(): String = throw NoSuchElementException()
+}
+private data class MedBannlystCollection(val liste: BannlystCollection)
+private data class MedBannlystMap(val kart: BannlystMap)

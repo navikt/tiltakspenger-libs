@@ -111,7 +111,7 @@ testImplementation(testFixtures("no.nav.tiltakspenger.libs:httpklient-infrastruk
 ```
 
 Da kjører hele den reelle pipelinen — auth-materialisering, retry-gates, statusregler, Jackson-deserialisering, metadata og maskering — og bare nettverket er borte.
-En køet `500` gir dermed `Left(UventetStatus)` fordi produksjonens statusregel faktisk evalueres, ikke fordi faken emulerer den.
+En 500-respons i køen gir dermed `Left(UventetStatus)` fordi produksjonens statusregel faktisk evalueres, ikke fordi faken emulerer den.
 
 ```kotlin
 val fnr = FnrGenerator().generer()
@@ -124,9 +124,9 @@ klient.hentSaksnummer(fnr).getOrFail().saksnummer shouldBe "202501011001"
 transport.mottatteKall.single().bodyTekst shouldBe """{"fnr":"${fnr.verdi}"}"""
 ```
 
-Køen er FIFO uavhengig av URI, og retry konsumerer ett køet svar per forsøk.
+Køen er FIFO uavhengig av URI, og retry konsumerer ett svar fra køen per forsøk.
 Tom kø kaster `AssertionError` med metode og URI, slik at et manglende testoppsett feiler høylytt.
-Transportfeil simuleres med `leggIKøKast` og JDK-exceptions (`HttpTimeoutException` → `Timeout`, `IOException` → `NetworkError`).
+Transportfeil simuleres med `leggIKøException` og JDK-exceptions (`HttpTimeoutException` → `Timeout`, `IOException` → `NetworkError`).
 
 Hver klient bør i tillegg ha én test som bygger default-`HttpKlient`-oppsettet mot WireMock, slik at også produksjonstransporten og den reelle URL-byggingen er dekket.
 

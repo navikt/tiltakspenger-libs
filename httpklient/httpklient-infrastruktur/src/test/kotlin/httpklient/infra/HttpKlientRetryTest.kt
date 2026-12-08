@@ -69,7 +69,7 @@ internal class HttpKlientRetryTest {
     fun `alle retryable statuskoder retry-es, naboer gjør det ikke`() = runTest {
         suspend fun attemptsForStatus(status: Int): Int {
             val transport = FakeHttpTransport()
-            // Retry konsumerer ett køet svar per forsøk; kø nok til begge forsøkene.
+            // Retry konsumerer ett svar fra køen per forsøk; legg nok svar i køen til begge forsøkene.
             transport.leggIKøStatus(status)
             transport.leggIKøStatus(status)
             val klient = fakeHttpKlient(transport, retry = Retry.Fast(maksForsøk = 2, delay = ZERO))
@@ -171,8 +171,8 @@ internal class HttpKlientRetryTest {
     @Test
     fun `retry på NetworkError fra transporten`() = runTest {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(IOException("connection reset"))
-        transport.leggIKøKast(IOException("connection reset"))
+        transport.leggIKøException(IOException("connection reset"))
+        transport.leggIKøException(IOException("connection reset"))
         transport.leggIKøJson(okJson)
         val klient = fakeHttpKlient(transport, retry = Retry.Fast(maksForsøk = 3, delay = ZERO))
 
@@ -185,8 +185,9 @@ internal class HttpKlientRetryTest {
     fun `CompletionException og ExecutionException pakkes ut før feilmapping`() = runTest {
         // java.net.http kan levere feil pakket i CompletionException/ExecutionException; feiltypen skal bære den underliggende årsaken.
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(java.util.concurrent.CompletionException(HttpTimeoutException("pakket timeout")))
-        transport.leggIKøKast(java.util.concurrent.ExecutionException(IOException("pakket io-feil")))
+        transport.leggIKøException(java.util.concurrent.CompletionException(HttpTimeoutException("pakket timeout")))
+        transport.leggIKøException(java.util.concurrent.ExecutionException(IOException("pakket io-feil")))
+        transport.leggIKøException(java.util.concurrent.CompletionException("uten årsak", null))
         val klient = fakeHttpKlient(transport)
 
         val timeout = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
@@ -194,12 +195,15 @@ internal class HttpKlientRetryTest {
 
         val nettverksfeil = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
         nettverksfeil.shouldBeInstanceOf<HttpKlientError.NetworkError>().throwable.message shouldBe "pakket io-feil"
+
+        val utenÅrsak = klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!
+        utenÅrsak.shouldBeInstanceOf<HttpKlientError.NetworkError>().throwable.message shouldBe "uten årsak"
     }
 
     @Test
     fun `retry på Timeout fra transporten`() = runTest {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(HttpTimeoutException("timeout"))
+        transport.leggIKøException(HttpTimeoutException("timeout"))
         transport.leggIKøJson(okJson)
         val klient = fakeHttpKlient(transport, retry = Retry.Fast(maksForsøk = 2, delay = ZERO))
 

@@ -360,7 +360,7 @@ internal class TexasHttpClientTest {
     @Test
     fun `nettverksfeil mot Texas kaster den underliggende exceptionen, som gammel klient`() = runTest {
         val transport = FakeHttpTransport().apply {
-            leggIKøKast(IOException("connection refused"))
+            leggIKøException(IOException("connection refused"))
         }
 
         val exception = shouldThrow<IOException> {
@@ -368,6 +368,17 @@ internal class TexasHttpClientTest {
         }
 
         exception.message shouldBe "connection refused"
+    }
+
+    @Test
+    fun `nettverksfeil uten melding kaster den underliggende exceptionen`() = runTest {
+        val transport = FakeHttpTransport().apply {
+            leggIKøException(IOException())
+        }
+
+        shouldThrow<IOException> {
+            texasClient(transport).introspectToken("token", IdentityProvider.AZUREAD)
+        }
     }
 
     @Test

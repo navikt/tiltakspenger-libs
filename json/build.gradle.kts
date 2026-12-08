@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -59,5 +61,9 @@ val sjekkIngenJackson2 by tasks.registering {
 
 tasks.named("check") {
     dependsOn(sjekkIngenJackson2)
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }
 

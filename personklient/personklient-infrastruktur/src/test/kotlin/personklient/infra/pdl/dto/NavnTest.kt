@@ -81,4 +81,58 @@ internal class NavnTest {
     fun `skal si fra når det ikke finnes noe navn`() {
         avklarNavn(emptyList()) shouldBe FellesPersonklientError.IngenNavnFunnet.left()
     }
+
+    @Test
+    fun `skal håndtere manglende endringer og manglende folkeregistermetadata`() {
+        val pdlUtenEndringer = Navn(
+            fornavn = "Ola",
+            etternavn = "Nordmann",
+            metadata = EndringsMetadata(master = Kilde.PDL, endringer = emptyList()),
+            folkeregistermetadata = null,
+        )
+        val fregUtenFolkeregistermetadata = Navn(
+            fornavn = "Kari",
+            etternavn = "Nordmann",
+            metadata = EndringsMetadata(master = Kilde.FREG, endringer = emptyList()),
+            folkeregistermetadata = null,
+        )
+
+        avklarNavn(listOf(pdlUtenEndringer, fregUtenFolkeregistermetadata)) shouldBe pdlUtenEndringer.right()
+    }
+
+    @Test
+    fun `ignorerer endringer uten registreringstidspunkt ved valg av nyeste endring`() {
+        val navn = Navn(
+            fornavn = "Ola",
+            etternavn = "Nordmann",
+            metadata = EndringsMetadata(
+                master = Kilde.PDL,
+                endringer = listOf(
+                    Endring(
+                        kilde = Kilde.FREG,
+                        registrert = null,
+                        systemkilde = "lol",
+                        registrertAv = "qwe",
+                        type = "OPPRETT",
+                    ),
+                    Endring(
+                        kilde = Kilde.FREG,
+                        registrert = nå.minusDays(1),
+                        systemkilde = "lol",
+                        registrertAv = "qwe",
+                        type = "OPPRETT",
+                    ),
+                    Endring(
+                        kilde = Kilde.BRUKER_SELV,
+                        registrert = nå,
+                        systemkilde = "lol",
+                        registrertAv = "qwe",
+                        type = "OPPDATER",
+                    ),
+                ),
+            ),
+        )
+
+        avklarNavn(listOf(navn)) shouldBe FellesPersonklientError.NavnKunneIkkeAvklares.left()
+    }
 }

@@ -109,7 +109,7 @@ internal class HttpKlientTidsstemplerTest {
     fun `respons på første forsøk men timeout på siste gir requestSendt men ikke responsMottatt`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøStatus(503)
-        transport.leggIKøKast(HttpTimeoutException("simulert timeout"))
+        transport.leggIKøException(HttpTimeoutException("simulert timeout"))
         val klient = fakeHttpKlient(
             transport = transport,
             retry = Retry.Fast(maksForsøk = 2, delay = Duration.ZERO),

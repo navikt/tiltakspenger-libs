@@ -29,8 +29,12 @@ internal fun ByteArray.tilLesbarResponsString(responseHeaders: Map<String, List<
 private fun binærResponsPlaceholder(antallBytes: Int): String = "<binær respons, $antallBytes bytes>"
 
 /** Første verdi av `Content-Type`-headeren, case-insensitivt (HTTP-headere er case-insensitive), eller `null` hvis den mangler. */
-private fun Map<String, List<String>>.contentTypeHeader(): String? =
-    entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value?.firstOrNull()
+private fun Map<String, List<String>>.contentTypeHeader(): String? {
+    for ((navn, verdier) in this) {
+        if (navn.equals("Content-Type", ignoreCase = true)) return verdier.firstOrNull()
+    }
+    return null
+}
 
 /**
  * `true` for innhold vi pragmatisk regner som tekstlig: media-typer med `text/`-prefiks, JSON og XML (inkludert `+json`/`+xml`-suffiksene fra RFC 6839).
@@ -53,15 +57,14 @@ private fun erTekstligContentType(contentType: String?): Boolean {
  * Et ukjent/ugyldig charset-navn skal ikke velte kallet, så da faller vi også tilbake til UTF-8.
  */
 private fun charsetFra(contentType: String?): Charset {
-    val navn = contentType
-        ?.split(';')
-        ?.asSequence()
-        ?.map { parameter -> parameter.split('=', limit = 2) }
-        ?.firstOrNull { it.size == 2 && it[0].trim().equals("charset", ignoreCase = true) }
-        ?.get(1)
-        ?.trim()
-        ?.trim('"')
-        ?.takeIf { it.isNotEmpty() }
+    if (contentType == null) return Charsets.UTF_8
+    val parameter = contentType
+        .split(';')
+        .asSequence()
+        .map { it.split('=', limit = 2) }
+        .firstOrNull { it.size == 2 && it[0].trim().equals("charset", ignoreCase = true) }
         ?: return Charsets.UTF_8
+    val navn = parameter[1].trim().trim('"')
+    if (navn.isEmpty()) return Charsets.UTF_8
     return Either.catch { Charset.forName(navn) }.getOrElse { Charsets.UTF_8 }
 }

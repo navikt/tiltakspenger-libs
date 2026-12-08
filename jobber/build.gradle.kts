@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -18,4 +20,8 @@ dependencies {
     testImplementation(project(":test-common"))
     testImplementation(testFixtures(project(":httpklient:httpklient-infrastruktur")))
     testImplementation(libs.micrometer.registry.prometheus)
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }

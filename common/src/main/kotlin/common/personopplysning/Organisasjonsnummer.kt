@@ -14,8 +14,7 @@ value class Organisasjonsnummer(
         require(verdi.isNotBlank()) { "Organisasjonsnummer kan ikke være tomt" }
     }
 
-    override val begrunnelse: String
-        get() = "Nummeret kan identifisere innehaveren av et enkeltpersonforetak. Koblet til en person kan det røpe tilknytning til en virksomhet og mulig oppholdssted."
+    override fun begrunnelse(): String = "Nummeret kan identifisere innehaveren av et enkeltpersonforetak. Koblet til en person kan det røpe tilknytning til en virksomhet og mulig oppholdssted."
 
     override fun toString(): String = "*****"
 }

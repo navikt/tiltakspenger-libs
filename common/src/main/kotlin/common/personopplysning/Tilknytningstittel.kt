@@ -14,8 +14,7 @@ value class Tilknytningstittel(
         require(verdi.isNotBlank()) { "Tilknytningstittel kan ikke være tom" }
     }
 
-    override val begrunnelse: String
-        get() = "Tittelen inneholder navnet på virksomheten personen er knyttet til. Den kan dermed peke ut hvor personen befinner seg."
+    override fun begrunnelse(): String = "Tittelen inneholder navnet på virksomheten personen er knyttet til. Den kan dermed peke ut hvor personen befinner seg."
 
     override fun toString(): String = "*****"
 }

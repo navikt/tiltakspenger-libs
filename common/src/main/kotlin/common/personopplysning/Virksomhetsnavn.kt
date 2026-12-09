@@ -14,8 +14,7 @@ value class Virksomhetsnavn(
         require(verdi.isNotBlank()) { "Virksomhetsnavn kan ikke være tomt" }
     }
 
-    override val begrunnelse: String
-        get() = "Navnet på virksomheten en person er knyttet til kan peke ut hvor personen befinner seg, noen ganger ned på gateadresse. For personer med kode 6, kode 7 eller skjerming kan det være den mest sensitive opplysningen vi har om dem."
+    override fun begrunnelse(): String = "Navnet på virksomheten en person er knyttet til kan peke ut hvor personen befinner seg, noen ganger ned på gateadresse. For personer med kode 6, kode 7 eller skjerming kan det være den mest sensitive opplysningen vi har om dem."
 
     override fun toString(): String = "*****"
 }

@@ -15,8 +15,7 @@ value class Gjennomføringsnavn(
         require(verdi.isNotBlank()) { "Gjennomføringsnavn kan ikke være tomt" }
     }
 
-    override val begrunnelse: String
-        get() = "Navnet er fritekst og kan peke ut hvor personen deltar på tiltak. For eldre gjennomføringer fra Arena kan det også inneholde persondata, som navnet på deltakeren."
+    override fun begrunnelse(): String = "Navnet er fritekst og kan peke ut hvor personen deltar på tiltak. For eldre gjennomføringer fra Arena kan det også inneholde persondata, som navnet på deltakeren."
 
     override fun toString(): String = "*****"
 }

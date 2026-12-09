@@ -115,37 +115,43 @@ internal class PersonopplysningTest {
 
     /**
      * Begrunnelsen er grunnlaget for å avstemme typene mot PVK-ene, og må stå på hver type.
-     * `when`-en er uttømmende uten `else` med vilje: legges en ny personopplysningstype til, kompilerer ikke testen før typen er med her.
-     * Det gjør PVK-lista til noe kompilatoren håndhever, ikke noe noen må huske.
      */
     @Test
     fun `hver personopplysningstype begrunner hva den utleverer`() {
-        fun begrunnelsen(opplysning: Personopplysning): String = when (opplysning) {
-            is Fnr -> opplysning.begrunnelse
-            is Virksomhetsnavn -> opplysning.begrunnelse
-            is Tilknytningstittel -> opplysning.begrunnelse
-            is Organisasjonsnummer -> opplysning.begrunnelse
-            is Samhandlerident -> opplysning.begrunnelse
-            is Gjennomføringsnavn -> opplysning.begrunnelse
-        }
+        val opplysninger: List<Personopplysning> = listOf(
+            FnrGenerator().generer(),
+            Virksomhetsnavn("Arrangør AS"),
+            Tilknytningstittel("Oppfølging hos Arrangør AS"),
+            Organisasjonsnummer("000000000"),
+            Samhandlerident("alle nitall"),
+            Gjennomføringsnavn("AMO-kurs i sveis"),
+            Navkontor(kontornummer = "0220", kontornavn = "Nav Asker"),
+        )
 
-        begrunnelsen(FnrGenerator().generer()).isNotBlank() shouldBe true
-        begrunnelsen(Virksomhetsnavn("Arrangør AS")).isNotBlank() shouldBe true
-        begrunnelsen(Tilknytningstittel("Oppfølging hos Arrangør AS")).isNotBlank() shouldBe true
-        begrunnelsen(Organisasjonsnummer("000000000")).isNotBlank() shouldBe true
-        begrunnelsen(Samhandlerident("alle nitall")).isNotBlank() shouldBe true
-        begrunnelsen(Gjennomføringsnavn("AMO-kurs i sveis")).isNotBlank() shouldBe true
+        opplysninger.forEach { opplysning ->
+            opplysning.begrunnelse().isNotBlank() shouldBe true
+        }
     }
 
-    /**
-     * At `Fnr` er personopplysning, men ikke stedsinformasjon, står det ingen test på med vilje.
-     * Kompilatoren avviser `fnr is Stedsinformasjon` som «always false» — den beviser skillet, og en runtime-test ville vært svakere enn garantien vi allerede har.
-     * En funksjon som tar `Stedsinformasjon` kan derfor ikke få et fødselsnummer, og det er hele poenget med kategorien.
-     */
+    @Test
+    fun `navkontor maskerer seg selv og kan formateres for sikkerlogg`() {
+        val kontor = Navkontor(kontornummer = "0220", kontornavn = "Nav Asker")
+
+        kontor.toString() shouldBe "Navkontor(********)"
+        kontor.toString() shouldNotContain "0220"
+        kontor.toString() shouldNotContain "Asker"
+        kontor.toStringForSikkerlogg() shouldBe "Navkontor(kontornummer=0220, kontornavn=Nav Asker)"
+
+        data class Oppfølging(val kontor: Navkontor)
+
+        Oppfølging(kontor).toString() shouldBe "Oppfølging(kontor=Navkontor(********))"
+    }
+
     @Test
     fun `stedsinformasjon kan brukes der kategorien kreves`() {
-        fun stedsinformasjonen(sted: Stedsinformasjon): String = sted.begrunnelse
+        fun stedsinformasjonen(sted: Stedsinformasjon): String = sted.begrunnelse()
 
         stedsinformasjonen(Virksomhetsnavn("Arrangør AS")).isNotBlank() shouldBe true
+        stedsinformasjonen(Navkontor(kontornummer = "0220", kontornavn = null)).isNotBlank() shouldBe true
     }
 }

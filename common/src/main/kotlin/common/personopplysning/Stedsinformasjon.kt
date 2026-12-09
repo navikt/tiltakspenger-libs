@@ -5,4 +5,4 @@ package no.nav.tiltakspenger.libs.common.personopplysning
  * Kategorien skiller stedsinformasjon fra identifiserende opplysninger fordi de kan treffe ulike grupper.
  * For personer med adressebeskyttelse kan sted være særlig sensitivt, mens fødselsnummeret alene ikke røper stedet.
  */
-sealed interface Stedsinformasjon : Personopplysning
+interface Stedsinformasjon : Personopplysning

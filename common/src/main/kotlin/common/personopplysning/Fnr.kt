@@ -13,8 +13,7 @@ data class Fnr private constructor(
         validate(verdi)
     }
 
-    override val begrunnelse: String
-        get() = "Fødselsnummer identifiserer en person entydig og koder fødselsdato i de seks første sifrene og kjønn i personnummeret. På avveie kan nummeret derfor utlevere mer enn identiteten alene, også uten oppslag mot Folkeregisteret."
+    override fun begrunnelse(): String = "Fødselsnummer identifiserer en person entydig og koder fødselsdato i de seks første sifrene og kjønn i personnummeret. På avveie kan nummeret derfor utlevere mer enn identiteten alene, også uten oppslag mot Folkeregisteret."
 
     override fun toString(): String = "***********"
 

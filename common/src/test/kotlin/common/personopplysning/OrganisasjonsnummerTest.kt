@@ -21,7 +21,7 @@ internal class OrganisasjonsnummerTest {
 
     @Test
     fun `begrunnelse er ikke tom`() {
-        Organisasjonsnummer("000000000").begrunnelse.isNotBlank() shouldBe true
+        Organisasjonsnummer("000000000").begrunnelse().isNotBlank() shouldBe true
     }
 
     @Test

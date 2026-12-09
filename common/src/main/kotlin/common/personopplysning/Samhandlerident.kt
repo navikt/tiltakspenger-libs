@@ -14,8 +14,7 @@ value class Samhandlerident(
         require(verdi.isNotBlank()) { "Samhandlerident kan ikke være tom" }
     }
 
-    override val begrunnelse: String
-        get() = "Koblet til en person kan identen røpe en relasjon til en samhandler, som behandler, verge eller institusjon. Hva relasjonen avslører om helse, vergemål eller sted, avhenger av samhandleren og sammenhengen."
+    override fun begrunnelse(): String = "Koblet til en person kan identen røpe en relasjon til en samhandler, som behandler, verge eller institusjon. Hva relasjonen avslører om helse, vergemål eller sted, avhenger av samhandleren og sammenhengen."
 
     override fun toString(): String = "*****"
 }

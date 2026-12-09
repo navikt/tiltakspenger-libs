@@ -1,6 +1,7 @@
 package no.nav.tiltakspenger.libs.httpklient.infra
 
 import no.nav.tiltakspenger.libs.common.AccessToken
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDeler
@@ -27,7 +28,7 @@ internal data class HttpKlientRequest(
     val authToken: AccessToken?,
     val godta: Statusregel,
     val responsFormat: ResponsFormat,
-) {
+) : Loggmaskert {
     /**
      * Headerverdiene og [body] kan inneholde personopplysninger, så bare headernavnene vises.
      * [authToken] maskerer seg selv.
@@ -48,7 +49,9 @@ internal data class HttpKlientRequest(
         }
 
         /** DTO som serialiseres med `tiltakspenger-libs/json` før sending. */
-        data class Json(val value: Any) : Body {
+        data class Json(val value: Any) :
+            Body,
+            Loggmaskert {
             override val contentType = "application/json"
 
             /** DTO-en kan inneholde personopplysninger, så bare typen vises. */
@@ -56,9 +59,12 @@ internal data class HttpKlientRequest(
         }
 
         /** Ferdigserialisert JSON som sendes verbatim (se [no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson]). */
-        data class FerdigJson(val json: String) : Body {
+        data class FerdigJson(val json: String) :
+            Body,
+            Loggmaskert {
             override val contentType = "application/json"
 
+            /** Rå JSON-body kan inneholde personopplysninger, så bare lengden vises i vanlig logg. */
             override fun toString(): String = "FerdigJson(json=<${json.length} tegn, maskert>)"
         }
 
@@ -67,16 +73,21 @@ internal data class HttpKlientRequest(
          * [sensitiv] maskerer bodyen i `rawRequestString` (f.eks. fnr mot tilgangsmaskinen).
          * `toString` maskerer alltid, uavhengig av [sensitiv].
          */
-        data class Tekst(val tekst: String, val sensitiv: Boolean) : Body {
+        data class Tekst(val tekst: String, val sensitiv: Boolean) :
+            Body,
+            Loggmaskert {
             override val contentType = "text/plain; charset=utf-8"
 
             override fun toString(): String = "Tekst(tekst=<${tekst.length} tegn, maskert>, sensitiv=$sensitiv)"
         }
 
         /** Ferdig URL-enkodet `application/x-www-form-urlencoded`-body. */
-        data class Form(val enkodet: String) : Body {
+        data class Form(val enkodet: String) :
+            Body,
+            Loggmaskert {
             override val contentType = "application/x-www-form-urlencoded"
 
+            /** Skjemadata kan inneholde tokens eller personopplysninger, så bare lengden vises i vanlig logg. */
             override fun toString(): String = "Form(enkodet=<${enkodet.length} tegn, maskert>)"
         }
 

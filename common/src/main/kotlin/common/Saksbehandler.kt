@@ -15,7 +15,8 @@ data class Saksbehandler(
     val scopes: GenerellSystembrukerroller<GenerellSystembrukerrolle>,
     override val klientId: String,
     override val klientnavn: String,
-) : Bruker<Saksbehandlerrolle, Saksbehandlerroller> {
+) : Bruker<Saksbehandlerrolle, Saksbehandlerroller>,
+    Loggmaskert {
 
     val erSaksbehandler: Boolean by lazy { roller.erSaksbehandler }
 
@@ -23,6 +24,7 @@ data class Saksbehandler(
 
     val erSaksbehandlerEllerBeslutter: Boolean by lazy { roller.erSaksbehandlerEllerBeslutter }
 
+    /** [brukernavn] og [epost] er personopplysninger om saksbehandleren og maskeres i vanlig logg. */
     override fun toString(): String =
         "Saksbehandler(navIdent='$navIdent', brukernavn='*****', epost='*****', roller=$roller)"
 }

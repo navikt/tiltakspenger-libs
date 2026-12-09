@@ -1,5 +1,7 @@
 package no.nav.tiltakspenger.libs.httpklient.infra.kall
 
+import no.nav.tiltakspenger.libs.common.Loggmaskert
+
 /**
  * En request-header konsumenten setter på et kall.
  *
@@ -13,7 +15,7 @@ data class Header(
     val navn: String,
     val verdi: String,
     val sensitiv: Boolean = false,
-) {
+) : Loggmaskert {
     init {
         require(navn.isNotBlank()) { "Headernavn kan ikke være blankt" }
         require(navn.lowercase() !in reserverteHeaderNavn) {

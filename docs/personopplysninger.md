@@ -13,5 +13,5 @@ Skriv KDoc med høyst fire linjer om verdien, mulig personvernkonsekvens, eier e
 Skriv `begrunnelse` med høyst to setninger.
 Masker råverdien i en eksplisitt `toString()`.
 Legg til en test for maskering, validering og `begrunnelse`.
-Konsistregelen `PersonopplysningMaskererToString` kontrollerer at en `data class` i hierarkiet deklarerer egen `toString()`.
+Konsistregelen `LoggmaskertDeklarererToString` kontrollerer at en `data class` i hierarkiet deklarerer egen `toString()`.
 Formål, behandlingsgrunnlag og lagringstid hører til behandlingen i konsumenten, ikke til verditypen.

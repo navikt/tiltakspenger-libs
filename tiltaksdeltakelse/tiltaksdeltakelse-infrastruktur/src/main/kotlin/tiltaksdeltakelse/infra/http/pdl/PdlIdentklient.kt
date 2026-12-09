@@ -6,6 +6,7 @@ import arrow.core.flatMap
 import arrow.core.left
 import arrow.core.right
 import arrow.core.toNonEmptyListOrNull
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.common.personopplysning.Fnr
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientMetadata
 import no.nav.tiltakspenger.libs.httpklient.infra.HttpKlient
@@ -119,7 +120,7 @@ class PdlIdentklient(
 
 internal data class HentIdenterRequest(val query: String, val variables: PdlVariables)
 
-internal data class PdlVariables(val ident: String) {
+internal data class PdlVariables(val ident: String) : Loggmaskert {
     /** Identen er et fødselsnummer, så den maskeres i logger og feilmeldinger. */
     override fun toString() = "PdlVariables(ident=*****)"
 }

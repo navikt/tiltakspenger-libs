@@ -2,15 +2,20 @@ package no.nav.tiltakspenger.libs.httpklient
 
 import arrow.core.Either
 import io.github.oshai.kotlinlogging.KLogger
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.logging.Sikkerlogg
 import java.net.URI
 import kotlin.time.Duration
 
+/**
+ * Vellykket HTTP-respons med deserialisert [body] og [metadata] fra kallet.
+ * Typen er [Loggmaskert] fordi både [body] og [metadata] kan inneholde personopplysninger eller tokens som ikke skal i vanlig logg.
+ */
 data class HttpKlientResponse<out Body>(
     val statusCode: Int,
     val body: Body,
     val metadata: HttpKlientMetadata,
-) {
+) : Loggmaskert {
     init {
         require(statusCode in 100..999) { "statusCode må være en tresifret HTTP-statuskode" }
     }

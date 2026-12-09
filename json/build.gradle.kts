@@ -42,7 +42,7 @@ val runtimeArtefakter = configurations.named("runtimeClasspath")
 val testRuntimeArtefakter = configurations.named("testRuntimeClasspath")
     .flatMap { it.incoming.artifacts.resolvedArtifacts }
 
-val sjekkIngenJackson2 by tasks.registering {
+val sjekkIngenJackson2 = tasks.register("sjekkIngenJackson2") {
     val runtime = runtimeArtefakter
     val testRuntime = testRuntimeArtefakter
     val tillatt = tillatteJackson2Artefakter

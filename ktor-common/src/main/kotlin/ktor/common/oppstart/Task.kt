@@ -14,7 +14,7 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Dette er det enkle inngangspunktet (via [Bakgrunnsprosessoppsett.tasks]): hver [Task] blir sin egen serielle [TaskGruppe].
  * To [Task]-er (eller andre serielle grupper) kjører aldri samtidig, men hver har sin egen fixed-delay-kadens.
- * Trenger du å batche flere lambdaer i én gruppe, kjøre parallelt, eller drenere kontinuerlig, bruk [Bakgrunnsprosessoppsett.taskGrupper] med [TaskGruppe] direkte.
+ * Trenger du å batche flere lambdaer i én gruppe, kjøre parallelt, eller kjøre kontinuerlig til tom, bruk [Bakgrunnsprosessoppsett.taskGrupper] med [TaskGruppe] direkte.
  *
  * @param navn Unikt navn på jobben; brukes i logging og må være unikt på tvers av alle [Task]-er og [TaskGruppe]-r.
  * @param intervall Ventetid mellom kjøringer (fixed-delay, målt fra *etter* forrige kjøring).
@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.seconds
  * Default 1 minutt i NAIS (så appen rekker å starte) og 1 sekund lokalt (rask feedback).
  * @param utfør Selve jobben.
  * Wrappes i correlationId og feilhåndtering av [GruppertTaskExecutor].
- * Returner [TaskResultat.IngenArbeid] når det ikke fantes noe å gjøre (gir samlet «ingen arbeid»-logging per runde), [TaskResultat.Ferdig] når du har utført arbeid og er à jour, [TaskResultat.Feilet] når jobben feilet og selv har logget feilen, eller [TaskResultat.MerArbeid] for å utnytte kontinuerlig drenering.
+ * Returner [TaskResultat.IngenArbeid] når det ikke fantes noe å gjøre (gir samlet «ingen arbeid»-logging per runde), [TaskResultat.Ferdig] når du har utført arbeid og er à jour, [TaskResultat.Feilet] når jobben feilet og selv har logget feilen, eller [TaskResultat.MerArbeid] for å utnytte kontinuerlig kjøring til tom.
  */
 class Task(
     val navn: String,

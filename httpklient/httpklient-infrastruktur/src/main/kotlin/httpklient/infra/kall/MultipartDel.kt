@@ -1,5 +1,7 @@
 package no.nav.tiltakspenger.libs.httpklient.infra.kall
 
+import no.nav.tiltakspenger.libs.common.Loggmaskert
+
 /**
  * Én del i en `multipart/form-data`-body — feltnavn, filnavn, delens egen `Content-Type` og rå bytes.
  * Filopplasting er foreløpig det eneste reelle behovet (ClamAV-virusskanning av vedlegg); rene tekstfelter legges til her når et endepunkt trenger dem.
@@ -20,7 +22,7 @@ class MultipartDel(
     val filnavn: String,
     val contentType: String,
     val innhold: ByteArray,
-) {
+) : Loggmaskert {
     init {
         require(feltnavn.isNotBlank()) { "feltnavn kan ikke være blankt" }
         require(filnavn.isNotBlank()) { "filnavn kan ikke være blankt" }

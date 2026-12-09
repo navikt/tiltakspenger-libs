@@ -30,7 +30,7 @@ import kotlin.time.TimeSource
  *  3. Fixed-delay: neste kjøring av en seriell gruppe planlegges [TaskGruppe.intervall] etter at hele kjøringsrunden (alle due grupper) er ferdig; for en parallell gruppe etter at gruppen selv er ferdig.
  *     Serielle grupper med likt intervall holder seg dermed i samme runde, slik at «ingen arbeid»-logging kan samles per runde.
  *  4. Melder en task [TaskResultat.MerArbeid] og [TaskGruppe.kjørKontinuerligTilTom] er satt, kjøres gruppen på nytt umiddelbart til den er à jour, før den faller tilbake til [TaskGruppe.intervall].
- *     For en seriell gruppe drenerer den helt til tom i strekk; de andre serielle gruppene venter så lenge.
+ *     For en seriell gruppe kjører den helt til tom i strekk; de andre serielle gruppene venter så lenge.
  *  5. Ved [stop] kjøres pågående gruppesyklus ferdig (task-kjøringen er [NonCancellable]); kun ventingen mellom kjøringer avbrytes.
  *  6. Melder samtlige tasks i en kjøringsrunde [TaskResultat.IngenArbeid], logges maks én felles debuglinje for runden i stedet for at hver jobb logger sin egen tomme runde.
  *     En task som feiler (kaster eller melder [TaskResultat.Feilet]) eller melder [TaskResultat.Ferdig]/[TaskResultat.MerArbeid] regnes som at runden hadde arbeid, og da logger ikke executoren noe (jobbene logger selv arbeidet og feilene sine).
@@ -101,7 +101,7 @@ class GruppertTaskExecutor private constructor(
                     due.forEach { nesteKjøring[it.navn] = nesteKjøringEtter(it, etterRunden) }
                 },
                 ifRight = {
-                    val kjøringer = due.map { gruppe -> gruppe to kjørMedDrenering(gruppe) }
+                    val kjøringer = due.map { gruppe -> gruppe to kjørTilTom(gruppe) }
                     // Neste kjøring regnes fra slutten av hele runden, slik at grupper med likt intervall holder seg i samme runde.
                     val etterRunden = Instant.now(clock)
                     due.forEach { nesteKjøring[it.navn] = nesteKjøringEtter(it, etterRunden) }
@@ -127,7 +127,7 @@ class GruppertTaskExecutor private constructor(
                     }
                 },
                 ifRight = {
-                    val kjøring = kjørMedDrenering(gruppe)
+                    val kjøring = kjørTilTom(gruppe)
                     if (kjøring.ingenArbeid && enableDebuggingLogging) {
                         log.debug { "Jobben '${gruppe.navn}' hadde ikke arbeid i denne runden (brukte ${kjøring.varighet.inWholeMilliseconds} ms)." }
                     }
@@ -142,17 +142,17 @@ class GruppertTaskExecutor private constructor(
 
     /**
      * Kjører gruppen én gang, og – dersom [TaskGruppe.kjørKontinuerligTilTom] – på nytt til det ikke er mer arbeid.
-     * Avbryter dreneringen dersom executoren stoppes ([currentCoroutineContext] ikke lenger aktiv).
+     * Avbryter kjøringen dersom executoren stoppes ([currentCoroutineContext] ikke lenger aktiv).
      * Returnerer første kjøring, slik at kalleren kan avgjøre om gruppen var uten arbeid og logge hvor lang tid den brukte.
      */
-    private suspend fun kjørMedDrenering(gruppe: TaskGruppe): Gruppekjøring {
+    private suspend fun kjørTilTom(gruppe: TaskGruppe): Gruppekjøring {
         val førsteKjøring = kjørTasks(gruppe)
         var kjøring = førsteKjøring
         if (!kjøring.feilet) {
             målinger.registrerVellykketKjøring(gruppe.navn)
         }
         while (gruppe.kjørKontinuerligTilTom && kjøring.merArbeid && currentCoroutineContext().isActive) {
-            delay(gruppe.pauseMellomDrenering)
+            delay(gruppe.pauseMellomRunder)
             kjøring = kjørTasks(gruppe)
             if (!kjøring.feilet) {
                 målinger.registrerVellykketKjøring(gruppe.navn)
@@ -261,7 +261,7 @@ class GruppertTaskExecutor private constructor(
             grupper.forEach { gruppe ->
                 require(gruppe.intervall.isPositive()) { "Intervall for gruppe '${gruppe.navn}' må være større enn 0." }
                 require(!gruppe.initialDelay.isNegative()) { "initialDelay for gruppe '${gruppe.navn}' kan ikke være negativ." }
-                require(!gruppe.pauseMellomDrenering.isNegative()) { "pauseMellomDrenering for gruppe '${gruppe.navn}' kan ikke være negativ." }
+                require(!gruppe.pauseMellomRunder.isNegative()) { "pauseMellomRunder for gruppe '${gruppe.navn}' kan ikke være negativ." }
             }
 
             val serielle = grupper.filter { it.kjøremodus == Kjøremodus.SERIELT }

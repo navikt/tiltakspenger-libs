@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     implementation(project(":logging"))
+    api(project(":common"))
 
     // Løfter lz4-java og snappy-java over versjonene kafka-clients drar inn, se begrunnelsen i versjonskatalogen.
     // Constraintene publiseres i Gradle-modulmetadataen, så konsumentene arver dem ved neste libs-release.

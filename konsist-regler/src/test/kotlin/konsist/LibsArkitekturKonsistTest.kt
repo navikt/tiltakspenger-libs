@@ -155,8 +155,8 @@ internal class LibsArkitekturKonsistTest {
     }
 
     @Test
-    fun `personopplysninger maskerer toString selv`() {
-        PersonopplysningMaskererToString.assert(Konsist.scopeFromProduction())
+    fun `loggmaskerte typer deklarerer toString selv`() {
+        LoggmaskertDeklarererToString.assert(Konsist.scopeFromProduction())
     }
 
     @Test

@@ -1,6 +1,7 @@
 package no.nav.tiltakspenger.libs.httpklient.infra.retry
 
 import arrow.resilience.Schedule
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.httpklient.Timeoutfase
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
 import no.nav.tiltakspenger.libs.httpklient.isRetryableStatusCode
@@ -50,8 +51,13 @@ internal sealed interface AttemptOutcome {
         override val retryable: Boolean get() = isRetryableStatusCode(statusCode)
     }
 
-    /** Forsøket fullførte ikke med en HTTP-respons (nettverksfeil, timeout, osv.). */
-    sealed interface Failure : AttemptOutcome {
+    /**
+     * Forsøket fullførte ikke med en HTTP-respons (nettverksfeil, timeout, osv.).
+     * Alle varianter er [Loggmaskert] fordi [throwable]-meldingen kan inneholde URI-er eller personopplysninger.
+     */
+    sealed interface Failure :
+        AttemptOutcome,
+        Loggmaskert {
         val throwable: Throwable
     }
 

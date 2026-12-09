@@ -1,5 +1,6 @@
 package no.nav.tiltakspenger.libs.httpklient
 
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import java.net.URI
 import kotlin.time.Duration
 
@@ -56,7 +57,7 @@ data class HttpKlientMetadata(
      * Se [HttpKlientTidsstempler].
      */
     val tidsstempler: HttpKlientTidsstempler,
-) {
+) : Loggmaskert {
     init {
         require(attempts >= 0) { "attempts kan ikke være negativ, var $attempts" }
     }

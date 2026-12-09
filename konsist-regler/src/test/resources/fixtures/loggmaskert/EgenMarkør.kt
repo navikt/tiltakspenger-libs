@@ -1,4 +1,4 @@
-package fixtures.personopplysning
+package fixtures.loggmaskert
 
 // En markør et repo definerer selv, uten å arve fra rot-interfacet i libs.
 // Standardsettet ser den ikke; repoet må legge navnet til.

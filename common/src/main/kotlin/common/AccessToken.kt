@@ -13,8 +13,10 @@ import java.time.Instant
 data class AccessToken(
     val token: String,
     val expiresAt: Instant,
-) {
+) : Loggmaskert {
     /** Trekker fra 30 sekunders slingringsmonn. */
     fun remainingNanos(clock: Clock): Long = Duration.between(Instant.now(clock), expiresAt).minusSeconds(30).toNanos()
+
+    /** Selve tokenet er en hemmelighet som gir tilgang til nedstrømstjenester, og skal aldri ut i vanlig logg. */
     override fun toString() = "Access token: <REDACTED>"
 }

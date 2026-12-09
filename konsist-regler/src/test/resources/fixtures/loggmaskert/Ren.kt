@@ -1,4 +1,9 @@
-package fixtures.personopplysning
+package fixtures.loggmaskert
+
+// Data class som markerer seg direkte som Loggmaskert og deklarerer egen toString.
+data class MaskertPayload(val rå: String) : Loggmaskert {
+    override fun toString(): String = "MaskertPayload(rå=*****)"
+}
 
 // Value class som markerer seg og maskerer selv.
 // Kompilatoren krever allerede overstyringen her, så regelen har ingenting å si.

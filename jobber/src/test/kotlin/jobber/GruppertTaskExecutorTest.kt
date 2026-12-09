@@ -172,9 +172,9 @@ internal class GruppertTaskExecutorTest {
             clock = clock,
             meterRegistry = nyttMeterRegistry(),
             grupper = nonEmptyListOf(
-                // Stort intervall: uten drenering ville vi bare fått 1 kjøring i vinduet under.
+                // Stort intervall: uten kontinuerlig kjøring til den er tom ville vi bare fått 1 kjøring i vinduet under.
                 TaskGruppe(
-                    navn = "drener",
+                    navn = "kjør-til-tom",
                     intervall = 10_000.milliseconds,
                     tasks = nonEmptyListOf(task),
                     kjøremodus = Kjøremodus.PARALLELT,
@@ -183,11 +183,11 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        // Vent i sanntid til gruppen har drenert alle MerArbeid-rundene.
+        // Vent i sanntid til gruppen har kjørt gjennom alle MerArbeid-rundene.
         try {
             runBlocking {
                 eventually(10.seconds) {
-                    // Skal ha drenert 4 MerArbeid-runder + minst 1 Ferdig-runde raskt etter hverandre, uten å vente intervallet.
+                    // Skal ha kjørt 4 MerArbeid-runder + minst 1 Ferdig-runde raskt etter hverandre, uten å vente intervallet.
                     kjøringer.get() shouldBeGreaterThanOrEqualTo 5
                 }
             }
@@ -197,7 +197,7 @@ internal class GruppertTaskExecutorTest {
     }
 
     @Test
-    fun `pauseMellomDrenering venter mellom hver kjøring under drenering`() {
+    fun `pauseMellomRunder venter mellom hver kjøring under kontinuerlig kjøring til tom`() {
         val tidspunkter = ConcurrentLinkedQueue<Long>()
         val task: suspend (CorrelationId) -> TaskResultat = { _ ->
             tidspunkter.add(System.nanoTime())
@@ -211,13 +211,13 @@ internal class GruppertTaskExecutorTest {
             meterRegistry = nyttMeterRegistry(),
             grupper = nonEmptyListOf(
                 TaskGruppe(
-                    navn = "drener-med-pause",
+                    navn = "kjør-til-tom-med-pause",
                     intervall = 10_000.milliseconds,
                     tasks = nonEmptyListOf(task),
                     kjøremodus = Kjøremodus.PARALLELT,
                     initialDelay = 5.milliseconds,
                     kjørKontinuerligTilTom = true,
-                    pauseMellomDrenering = 100.milliseconds,
+                    pauseMellomRunder = 100.milliseconds,
                 ),
             ),
         )
@@ -409,8 +409,8 @@ internal class GruppertTaskExecutorTest {
     }
 
     @Test
-    fun `stop midt i kontinuerlig drenering starter ingen ny batch selv om det er mer arbeid`() {
-        // Tasken melder alltid MerArbeid (uendelig backlog) og bruker litt tid per batch, slik at stop() garantert treffer mens en batch pågår.
+    fun `stop midt i kontinuerlig kjøring til tom starter ingen ny batch selv om det er mer arbeid`() {
+        // Tasken melder alltid MerArbeid (uendelig etterslep) og bruker litt tid per batch, slik at stop() garantert treffer mens en batch pågår.
         val startet = AtomicInteger(0)
         val fullført = AtomicInteger(0)
         val task: suspend (CorrelationId) -> TaskResultat = { _ ->
@@ -427,7 +427,7 @@ internal class GruppertTaskExecutorTest {
             meterRegistry = nyttMeterRegistry(),
             grupper = nonEmptyListOf(
                 TaskGruppe(
-                    navn = "drener",
+                    navn = "kjør-til-tom",
                     intervall = 10.milliseconds,
                     tasks = nonEmptyListOf(task),
                     kjøremodus = Kjøremodus.PARALLELT,
@@ -436,7 +436,7 @@ internal class GruppertTaskExecutorTest {
                 ),
             ),
         )
-        // Vent i sanntid til minst én batch har startet, og stopp mens dreneringen pågår.
+        // Vent i sanntid til minst én batch har startet, og stopp mens kjøringen pågår.
         try {
             runBlocking {
                 eventually(10.seconds) {
@@ -711,7 +711,7 @@ internal class GruppertTaskExecutorTest {
         shouldThrow<IllegalArgumentException> {
             GruppertTaskExecutor.startJob(
                 alltidLeder(),
-                grupper = nonEmptyListOf(TaskGruppe("a", 10.milliseconds, nonEmptyListOf(ferdig), pauseMellomDrenering = (-1).milliseconds)),
+                grupper = nonEmptyListOf(TaskGruppe("a", 10.milliseconds, nonEmptyListOf(ferdig), pauseMellomRunder = (-1).milliseconds)),
                 mdcCallIdKey = "test",
                 clock = clock,
                 meterRegistry = nyttMeterRegistry(),
@@ -984,7 +984,7 @@ internal class GruppertTaskExecutorTest {
     }
 
     @Test
-    fun `feil i oppfølgingsbatch under kontinuerlig drenering avslutter dreneringen uten å registrere den som vellykket`() {
+    fun `feil i oppfølgingsbatch under kontinuerlig kjøring til tom avslutter kjøringen uten å registrere den som vellykket`() {
         val kjøringer = AtomicInteger(0)
         val task: suspend (CorrelationId) -> TaskResultat = { _ ->
             if (kjøringer.incrementAndGet() == 1) TaskResultat.MerArbeid else TaskResultat.Feilet
@@ -996,7 +996,7 @@ internal class GruppertTaskExecutorTest {
             meterRegistry = nyttMeterRegistry(),
             grupper = nonEmptyListOf(
                 TaskGruppe(
-                    navn = "drener-feil",
+                    navn = "kjør-til-tom-feil",
                     intervall = 10.seconds,
                     tasks = nonEmptyListOf(task),
                     kjøremodus = Kjøremodus.PARALLELT,

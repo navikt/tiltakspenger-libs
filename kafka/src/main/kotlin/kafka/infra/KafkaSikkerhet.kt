@@ -1,5 +1,6 @@
 package no.nav.tiltakspenger.libs.kafka.infra
 
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import org.apache.kafka.clients.CommonClientConfigs
 import org.apache.kafka.common.config.SslConfigs
 
@@ -19,7 +20,8 @@ sealed interface KafkaSikkerhet {
         val truststorePath: String,
         val keystorePath: String,
         val credstorePassword: String,
-    ) : KafkaSikkerhet {
+    ) : KafkaSikkerhet,
+        Loggmaskert {
         override fun tilConfig(): Map<String, Any> = mapOf(
             CommonClientConfigs.SECURITY_PROTOCOL_CONFIG to "SSL",
             // Verifisering av servernavn er slått av, slik Aiven-oppsettet forutsetter.

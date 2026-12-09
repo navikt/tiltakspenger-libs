@@ -20,7 +20,7 @@ enum class Kjøremodus {
 
     /**
      * Gruppen kjøres på sin egen coroutine, uavhengig av (parallelt med) alle andre grupper – både serielle og andre parallelle.
-     * Passer f.eks. kontinuerlig drenering ([TaskGruppe.kjørKontinuerligTilTom]) der vi vil spise unna en backlog raskt uten å stoppe opp de serielle gruppene.
+     * Passer f.eks. kontinuerlig kjøring til tom ([TaskGruppe.kjørKontinuerligTilTom]) der vi vil jobbe unna et etterslep raskt uten å stoppe opp de serielle gruppene.
      */
     PARALLELT,
 }
@@ -80,9 +80,9 @@ fun Iterable<TaskResultat>.tilSamletResultat(): TaskResultat = when {
  *   Default [Kjøremodus.SERIELT].
  * @param initialDelay Ventetid før første kjøring.
  *   Default [GruppertTaskExecutor.STANDARD_INITIAL_DELAY].
- * @param kjørKontinuerligTilTom Når `true` og en task melder [TaskResultat.MerArbeid], kjøres gruppen på nytt umiddelbart (uten å vente [intervall]) til den er à jour, for å spise unna bulk raskt.
- *   Anbefales sammen med [Kjøremodus.PARALLELT] slik at de serielle gruppene ikke stopper opp mens bulk dreneres.
- * @param pauseMellomDrenering Ventetid før hver nye kjøring under [kjørKontinuerligTilTom], målt fra etter at forrige kjøring er ferdig.
+ * @param kjørKontinuerligTilTom Når `true` og en task melder [TaskResultat.MerArbeid], kjøres gruppen på nytt umiddelbart (uten å vente [intervall]) til den er à jour, for å jobbe unna etterslep raskt.
+ *   Anbefales sammen med [Kjøremodus.PARALLELT] slik at de serielle gruppene ikke stopper opp mens gruppen kjører til tom.
+ * @param pauseMellomRunder Ventetid før hver nye kjøring under [kjørKontinuerligTilTom], målt fra etter at forrige kjøring er ferdig.
  *   Brukes for å spre kall mot en ekstern tjeneste, slik at den får tid til andre konsumenter mellom kallene våre.
  *   Default [Duration.ZERO], altså umiddelbart.
  */
@@ -93,5 +93,5 @@ class TaskGruppe(
     val kjøremodus: Kjøremodus = Kjøremodus.SERIELT,
     val initialDelay: Duration = GruppertTaskExecutor.STANDARD_INITIAL_DELAY,
     val kjørKontinuerligTilTom: Boolean = false,
-    val pauseMellomDrenering: Duration = Duration.ZERO,
+    val pauseMellomRunder: Duration = Duration.ZERO,
 )

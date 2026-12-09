@@ -18,7 +18,7 @@ import kotlin.time.Duration
  *
  * Merk den bevisste asymmetrien mellom [tasks] og [taskGrupper] – den speiler hvordan de faktisk kjøres:
  *  - [tasks] er selvstendige, navngitte skedulerte jobber (én [Task] = én seriell gruppe), med hvert sitt intervall/initialDelay (miljøavhengig via [Miljøverdi]).
- *  - [taskGrupper] er for det avanserte tilfellet: flere lambdaer batchet i én gruppe, parallell [Kjøremodus][no.nav.tiltakspenger.libs.jobber.Kjøremodus] og/eller kontinuerlig drenering.
+ *  - [taskGrupper] er for det avanserte tilfellet: flere lambdaer batchet i én gruppe, parallell [Kjøremodus][no.nav.tiltakspenger.libs.jobber.Kjøremodus] og/eller kontinuerlig kjøring til tom.
  *
  * [tasks] og [taskGrupper] kan kombineres og kjøres på samme [GruppertTaskExecutor][no.nav.tiltakspenger.libs.jobber.GruppertTaskExecutor].
  * Begge kan være tomme samtidig – da bygges ingen steg, og [electorPath] leses aldri.
@@ -31,7 +31,7 @@ import kotlin.time.Duration
  *   Leveres av konsumenten (typisk appens egen `Clock`), slik at libs ikke defaulter klokka i prod.
  * @param meterRegistry Registeret som mottar målinger fra de skedulerte jobbene.
  * @param tasks Skedulerte jobber; hver [Task] kjøres seriellt på sitt eget intervall (tom liste = ingen).
- * @param taskGrupper Eksplisitte task-grupper for finkornet styring (batching/parallell/drenering) (tom liste = ingen).
+ * @param taskGrupper Eksplisitte task-grupper for finkornet styring (batching/parallell/kjør til tom) (tom liste = ingen).
  * @param loggFeilVedVarighetOver Bruker en kjøring av en jobb mer enn dette, logges det som feil.
  *   Default [GruppertTaskExecutor.STANDARD_LOGG_FEIL_VED_VARIGHET_OVER].
  */

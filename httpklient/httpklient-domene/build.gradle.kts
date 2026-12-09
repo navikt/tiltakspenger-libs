@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     // Either (tilDomene) og CircuitBreaker.ExecutionRejected (CircuitBreakerOpen) er del av modulens public API.
+    api(project(":common"))
     api(libs.arrow.core)
     api(libs.arrow.resilience)
     // kotlin-logging er del av public API: HttpKlientError.loggFeil tar imot KLogger.

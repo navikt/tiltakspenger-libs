@@ -3,6 +3,7 @@ package no.nav.tiltakspenger.libs.httpklient
 import arrow.resilience.CircuitBreaker
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.Level
+import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.logging.Sikkerlogg
 import no.nav.tiltakspenger.libs.logging.logg
 import no.nav.tiltakspenger.libs.logging.maskert
@@ -12,6 +13,7 @@ import kotlin.time.Duration
 /**
  * Venstresiden i alt `httpklient` returnerer (`Either<HttpKlientError, ...>`).
  * Hver variant svarer til ett konkret feilpunkt i livssyklusen til et kall, og bevarer så mye [metadata] (rå request/respons, headere, timing, antall forsøk) som finnes på det punktet.
+ * Alle varianter er [Loggmaskert] fordi de bærer [metadata] og ofte rå respons eller `Throwable`-meldinger som kan inneholde personopplysninger eller tokens.
  *
  * ## Gruppering
  * Variantene er delt i tre under-grensesnitt langs spørsmålet **«så serveren requesten min?»** — som er det som faktisk styrer hvor trygt det er å retry-e og om kallet kan ha hatt sideeffekter:
@@ -35,7 +37,7 @@ import kotlin.time.Duration
  * ## Mangler noe felles?
  * Hvis du finner deg selv i å skrive hjelpere rundt denne typen som andre konsumenter også vil trenge (f.eks. [throwableOrNull] eller felles feillogging), legg det heller her i libs enn lokalt i din app, slik at alle konsumentene deler samme oppførsel.
  */
-sealed interface HttpKlientError {
+sealed interface HttpKlientError : Loggmaskert {
     val metadata: HttpKlientMetadata
 
     /**

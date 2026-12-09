@@ -31,13 +31,13 @@ data class Adressebeskyttelse(
  * Er alle graderingene meldt inn av brukeren selv, kan graderingen ikke avklares.
  */
 fun avklarGradering(gradering: List<Adressebeskyttelse>): Either<FellesPersonklientError, AdressebeskyttelseGradering> {
-    return if (gradering.isEmpty()) {
-        UGRADERT.right()
+    if (gradering.isEmpty()) return UGRADERT.right()
+    val strengeste = gradering
+        .filterNot { kildeErUdokumentert(it.metadata) }
+        .minOfOrNull { it.gradering }
+    return if (strengeste != null) {
+        strengeste.right()
     } else {
-        gradering
-            .filterNot { kildeErUdokumentert(it.metadata) }
-            .minOfOrNull { it.gradering }
-            ?.right()
-            ?: FellesPersonklientError.AdressebeskyttelseKunneIkkeAvklares.left()
+        FellesPersonklientError.AdressebeskyttelseKunneIkkeAvklares.left()
     }
 }

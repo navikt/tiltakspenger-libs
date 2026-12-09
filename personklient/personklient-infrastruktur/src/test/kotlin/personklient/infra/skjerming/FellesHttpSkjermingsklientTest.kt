@@ -179,7 +179,7 @@ internal class FellesHttpSkjermingsklientTest {
     @Test
     fun `nettverksfeil mappes til NetworkError`() {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(IOException("simulert nettverksfeil"))
+        transport.leggIKøException(IOException("simulert nettverksfeil"))
 
         runTest {
             klient("http://skjerming.test", transport = transport)

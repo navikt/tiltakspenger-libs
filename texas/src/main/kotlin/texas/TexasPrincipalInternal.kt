@@ -18,15 +18,15 @@ data class TexasPrincipalInternal(
         autoriserteBrukerroller: List<AdRolle>,
     ): Either<InternalPrincipalMappingfeil, Saksbehandler> {
         val klientnavn =
-            claims["azp_name"]?.toString() ?: return InternalPrincipalMappingfeil.ManglerClaim("azp_name").left()
-        val klientId = claims["azp"]?.toString() ?: return InternalPrincipalMappingfeil.ManglerClaim("azp").left()
+            claims.hentClaim("azp_name") ?: return InternalPrincipalMappingfeil.ManglerClaim("azp_name").left()
+        val klientId = claims.hentClaim("azp") ?: return InternalPrincipalMappingfeil.ManglerClaim("azp").left()
         if (isSystembruker(claims)) {
             log.warn { "Brukeren er ikke en saksbehandler. Klientnavn: $klientnavn. KlientId: $klientId" }
             return InternalPrincipalMappingfeil.IkkeSaksbehandler.left()
         }
         val navIdent =
-            claims["NAVident"]?.toString() ?: return InternalPrincipalMappingfeil.ManglerClaim("NAVident").left()
-        val epost = claims["preferred_username"]?.toString()
+            claims.hentClaim("NAVident") ?: return InternalPrincipalMappingfeil.ManglerClaim("NAVident").left()
+        val epost = claims.hentClaim("preferred_username")
             ?: return InternalPrincipalMappingfeil.ManglerClaim("preferred_username").left()
         val roller = tilganger.mapNotNull {
             autoriserteBrukerroller.find { autorisertRolle -> it == autorisertRolle.objectId }?.name
@@ -56,8 +56,8 @@ data class TexasPrincipalInternal(
             >,
     ): Either<InternalPrincipalMappingfeil, GenerellSystembruker<*, *>> {
         val klientnavn =
-            claims["azp_name"]?.toString() ?: return InternalPrincipalMappingfeil.ManglerClaim("azp_name").left()
-        val klientId = claims["azp"]?.toString() ?: return InternalPrincipalMappingfeil.ManglerClaim("azp").left()
+            claims.hentClaim("azp_name") ?: return InternalPrincipalMappingfeil.ManglerClaim("azp_name").left()
+        val klientId = claims.hentClaim("azp") ?: return InternalPrincipalMappingfeil.ManglerClaim("azp").left()
         if (!isSystembruker(claims)) {
             log.warn { "Brukeren er ikke en systembruker. Klientnavn: $klientnavn. KlientId: $klientId" }
             return InternalPrincipalMappingfeil.IkkeSystembruker.left()
@@ -73,6 +73,11 @@ data class TexasPrincipalInternal(
         log.debug { "Mapping OK for systembruker. KlientNavn: $klientnavn. KlientId: $klientId. Roller ${systembruker.roller}." }
         return systembruker.right()
     }
+}
+
+private fun Map<String, Any?>.hentClaim(navn: String): String? {
+    val verdi = this[navn] ?: return null
+    return verdi.toString()
 }
 
 private fun epostToBrukernavn(epost: String): String = epost.split("@").first().replace(".", " ")

@@ -99,7 +99,12 @@ sealed interface HttpKlientError {
          * De to fasene har hver sin grense, og uten den i meldingen må leseren slå opp konfigurasjonen for å vite om 1 s var forventet eller altfor stramt.
          */
         override val beskrivelse = when (fase) {
-            Timeoutfase.Oppkobling -> "Timeout (oppkobling${metadata.tidsgrenser.oppkobling?.let { ", grense $it" } ?: ""})"
+            Timeoutfase.Oppkobling -> {
+                val oppkobling = metadata.tidsgrenser.oppkobling
+                val grense = if (oppkobling != null) ", grense $oppkobling" else ""
+                "Timeout (oppkobling$grense)"
+            }
+
             Timeoutfase.Svar -> "Timeout (svar, grense ${metadata.tidsgrenser.svar})"
         }
 
@@ -362,7 +367,7 @@ fun HttpKlientError.loggFeil(
 ) {
     val throwable = throwableOrNull()
     // Status utelates når den ikke finnes: "Status: null" er støy, og fraværet er allerede sagt av beskrivelsen ("Timeout (oppkobling)").
-    val status = metadata.statusCode?.let { "status: $it, " } ?: ""
+    val status = if (metadata.statusCode != null) "status: ${metadata.statusCode}, " else ""
     val start = "Feil ved $operasjon. $kontekst. $beskrivelse mot ${metadata.endepunkt}. ${status}forsøk: ${metadata.attempts}, brukt: ${metadata.totalDuration}."
     val logMelding = "$start ${sikkerlogg.seSikkerlogg}"
     val sikkerMelding =

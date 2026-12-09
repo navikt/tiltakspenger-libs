@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -33,6 +35,10 @@ dependencies {
     // Kun for TexasAuthenticationProviderTest sin ktor-testserver; produksjonskoden bruker httpklient/libs-json.
     testImplementation(libs.ktor.serialization.jackson3)
     testImplementation(libs.arrow.core.jackson)
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }
 
 kover {

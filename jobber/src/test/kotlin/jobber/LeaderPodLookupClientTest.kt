@@ -89,7 +89,7 @@ internal class LeaderPodLookupClientTest {
     @Test
     fun `returnerer kunne ikke kontakte ved transportfeil`() {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(IOException("simulert nettverksfeil"))
+        transport.leggIKøException(IOException("simulert nettverksfeil"))
 
         klient("http://elector.local", transport).amITheLeader("pod-1") shouldBe LeaderPodLookupFeil.KunneIkkeKontakteLeaderElectorContainer.left()
     }
@@ -100,6 +100,15 @@ internal class LeaderPodLookupClientTest {
 
         @Suppress("HttpUrlsUsage")
         klient("http://[", transport).amITheLeader("pod-1") shouldBe LeaderPodLookupFeil.KunneIkkeKontakteLeaderElectorContainer.left()
+
+        transport.mottatteKall shouldBe emptyList()
+    }
+
+    @Test
+    fun `returnerer kunne ikke kontakte når requesten ikke kan bygges`() {
+        val transport = FakeHttpTransport()
+
+        klient("httpx://elector.local", transport).amITheLeader("pod-1") shouldBe LeaderPodLookupFeil.KunneIkkeKontakteLeaderElectorContainer.left()
 
         transport.mottatteKall shouldBe emptyList()
     }

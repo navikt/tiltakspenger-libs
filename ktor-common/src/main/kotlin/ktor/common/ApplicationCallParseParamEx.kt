@@ -12,6 +12,23 @@ import no.nav.tiltakspenger.libs.common.VedtakId
 import no.nav.tiltakspenger.libs.json.deserialize
 import no.nav.tiltakspenger.libs.logging.Sikkerlogg
 
+@PublishedApi
+internal fun loggDeserialiseringsfeil(
+    feil: Throwable,
+    bodyText: String,
+    logger: KLogger?,
+    loggTilSikkerlogg: Boolean,
+): ErrorJson {
+    logger?.debug { "Feil ved deserialisering av request. Se sikkerlogg for mer kontekst." }
+    if (loggTilSikkerlogg) {
+        Sikkerlogg.debug(feil) { "Feil ved deserialisering av request. Body: $bodyText" }
+    }
+    return ErrorJson(
+        melding = "Kunne ikke deserialisere request",
+        kode = "ugyldig_request",
+    )
+}
+
 /**
  * @param logger Send inn null dersom du ikke ønsker logge.
  * @param loggTilSikkerlogg defaulter til det samme som [logger]
@@ -24,13 +41,11 @@ suspend inline fun <reified T> ApplicationCall.parseBody(
     return Either.catch {
         deserialize<T>(bodyText)
     }.mapLeft {
-        logger?.debug { "Feil ved deserialisering av request. Se sikkerlogg for mer kontekst." }
-        if (loggTilSikkerlogg) {
-            Sikkerlogg.debug(it) { "Feil ved deserialisering av request. Body: $bodyText" }
-        }
-        ErrorJson(
-            melding = "Kunne ikke deserialisere request",
-            kode = "ugyldig_request",
+        loggDeserialiseringsfeil(
+            feil = it,
+            bodyText = bodyText,
+            logger = logger,
+            loggTilSikkerlogg = loggTilSikkerlogg,
         )
     }
 }

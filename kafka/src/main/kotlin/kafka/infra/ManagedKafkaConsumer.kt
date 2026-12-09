@@ -17,7 +17,6 @@ import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.common.errors.WakeupException
 import java.time.Clock
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -90,7 +89,6 @@ class ManagedKafkaConsumer<K, V> internal constructor(
     @Volatile
     private var running = false
 
-    private val started = AtomicBoolean(false)
     private val målinger = Bakgrunnsprosessmålinger(meterRegistry, clock).also {
         it.registrer(topic, pollDuration)
     }
@@ -111,17 +109,22 @@ class ManagedKafkaConsumer<K, V> internal constructor(
         initialDelayMillis = initialBackoffDelayMillis,
     )
 
-    fun run(): Job {
-        if (!started.compareAndSet(false, true)) {
-            log?.error { "Consumer for topic $topic er allerede startet; ignorerer nytt kall til run()." }
-            return consumerJob ?: job
+    private fun medLogg(block: KLogger.() -> Unit) {
+        log?.block()
+    }
+
+    fun run(): Job = synchronized(this) {
+        val eksisterende = consumerJob
+        if (eksisterende != null) {
+            medLogg { error { "Consumer for topic $topic er allerede startet; ignorerer nytt kall til run()." } }
+            return eksisterende
         }
         // Sett running=true _før_ vi starter coroutinen.
         // Ellers er det en race der stop() kan sette running=false før coroutinen rekker å sette den til true, slik at consumeren kjører videre.
         running = true
 
-        return scope.launch {
-            log?.info { "Starting consumer for topic: $topic" }
+        scope.launch {
+            medLogg { info { "Starting consumer for topic: $topic" } }
             try {
                 consumerFactory().use { kafkaConsumer ->
                     consumer = kafkaConsumer
@@ -140,14 +143,14 @@ class ManagedKafkaConsumer<K, V> internal constructor(
     fun start() = run()
 
     fun stop() {
-        log?.info { "Stopping consumer for topic: $topic" }
+        medLogg { info { "Stopping consumer for topic: $topic" } }
         running = false
         // Avbryt en eventuell blokkerende poll slik at consumeren avslutter raskt, i stedet for å vente ut pollDuration eller en pågående backoff.
         // Treffer wakeup() mens en batch behandles, kaster den første commitSync() WakeupException; da committer vi på nytt (se commitEtterBehandling), slik at batchen likevel blir committet.
         try {
             consumer?.wakeup()
         } catch (t: Throwable) {
-            log?.warn(t) { "Klarte ikke å vekke consumer for topic $topic ved stopp" }
+            medLogg { warn(t) { "Klarte ikke å vekke consumer for topic $topic ved stopp" } }
         }
         // Vent på at konsument-loopen fullfører pågående prosessering + commit, slik at vi ikke avbryter midt i en batch.
         // Da unngår vi unødvendig reprosessering (at-least-once) ved oppstart.
@@ -159,8 +162,10 @@ class ManagedKafkaConsumer<K, V> internal constructor(
                     activeJob.join()
                 }
             } catch (_: TimeoutCancellationException) {
-                log?.warn {
-                    "Consumer for topic $topic stoppet ikke innen $shutdownTimeout, avbryter coroutinen."
+                medLogg {
+                    warn {
+                        "Consumer for topic $topic stoppet ikke innen $shutdownTimeout, avbryter coroutinen."
+                    }
                 }
                 activeJob.cancel()
             }
@@ -174,9 +179,11 @@ class ManagedKafkaConsumer<K, V> internal constructor(
                 // Én enkelt backoff per feil (ikke dobbel).
                 // Backoffen er avbruddsbar slik at stop() ikke blokkerer i opptil flere minutter.
                 if (status.isFailure) {
-                    log?.info {
-                        "Consumer status for topic $topic is failure, " +
-                            "delaying ${status.backoffDuration}ms before retrying"
+                    medLogg {
+                        info {
+                            "Consumer status for topic $topic is failure, " +
+                                "delaying ${status.backoffDuration}ms before retrying"
+                        }
                     }
                     backoff()
                     if (!running) break
@@ -184,9 +191,11 @@ class ManagedKafkaConsumer<K, V> internal constructor(
                 pollAndProcess(consumer)
             }
         } catch (_: WakeupException) {
-            log?.info { "Consumer for $topic is exiting" }
+            medLogg { info { "Consumer for $topic is exiting" } }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            log?.error(t) { "Something went wrong with consumer for topic $topic" }
+            medLogg { error(t) { "Something went wrong with consumer for topic $topic" } }
         } finally {
             running = false
         }
@@ -200,7 +209,7 @@ class ManagedKafkaConsumer<K, V> internal constructor(
         } catch (t: Throwable) {
             // Feil ved selve pollingen (typisk broker-/tilkoblingsfeil).
             // Vi forblir abonnert og lar backoffen styre forsinkelsen før neste forsøk.
-            log?.error(t) { t.message }
+            medLogg { error(t) { t.message } }
             status.failure()
             return
         }
@@ -214,7 +223,7 @@ class ManagedKafkaConsumer<K, V> internal constructor(
             return
         }
 
-        log?.debug { "Consumer for $topic polled ${records.count()} records." }
+        medLogg { debug { "Consumer for $topic polled ${records.count()} records." } }
 
         try {
             records.forEach { record -> process(record) }
@@ -227,7 +236,7 @@ class ManagedKafkaConsumer<K, V> internal constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            log?.error(t) { t.message }
+            medLogg { error(t) { t.message } }
             status.failure()
             // Spol tilbake til starten av batchen slik at de samme recordene leses på nytt, uten å måtte unsubscribe og utløse en full (kostbar) rebalance.
             seekToBatchStart(consumer, records)
@@ -243,7 +252,7 @@ class ManagedKafkaConsumer<K, V> internal constructor(
         try {
             consumer.commitSync()
         } catch (_: WakeupException) {
-            log?.info { "Consumer for $topic ble vekket under commit; committer batchen på nytt før den avslutter." }
+            medLogg { info { "Consumer for $topic ble vekket under commit; committer batchen på nytt før den avslutter." } }
             consumer.commitSync()
         }
     }
@@ -278,12 +287,14 @@ class ManagedKafkaConsumer<K, V> internal constructor(
         }
         try {
             consumeRecord?.invoke(record) ?: consume(record.key(), record.value())
-            log?.debug {
-                "Consumed record for " +
-                    "topic=${record.topic()} " +
-                    keyLogStatement +
-                    "partition=${record.partition()} " +
-                    "offset=${record.offset()}"
+            medLogg {
+                debug {
+                    "Consumed record for " +
+                        "topic=${record.topic()} " +
+                        keyLogStatement +
+                        "partition=${record.partition()} " +
+                        "offset=${record.offset()}"
+                }
             }
         } catch (t: Throwable) {
             val msg = "Failed to consume record for " +

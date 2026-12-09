@@ -91,6 +91,7 @@ class GruppertTaskExecutor private constructor(
 
             val nå = Instant.now(clock)
             val due = serielleGrupper.filter { !nesteKjøring.getValue(it.navn).isAfter(nå) }
+            if (due.isEmpty()) continue
             runJobCheck.shouldRun().fold(
                 ifLeft = { årsak ->
                     if (enableDebuggingLogging) {
@@ -104,7 +105,7 @@ class GruppertTaskExecutor private constructor(
                     // Neste kjøring regnes fra slutten av hele runden, slik at grupper med likt intervall holder seg i samme runde.
                     val etterRunden = Instant.now(clock)
                     due.forEach { nesteKjøring[it.navn] = nesteKjøringEtter(it, etterRunden) }
-                    if (kjøringer.all { it.second.ingenArbeid } && due.isNotEmpty() && enableDebuggingLogging) {
+                    if (kjøringer.all { it.second.ingenArbeid } && enableDebuggingLogging) {
                         log.debug {
                             "Ingen av jobbene hadde arbeid i denne runden: " +
                                 kjøringer.joinToString { (gruppe, kjøring) -> "${gruppe.navn} (${kjøring.varighet.inWholeMilliseconds} ms)" }
@@ -118,7 +119,7 @@ class GruppertTaskExecutor private constructor(
     /** Egen loop per parallell gruppe; uavhengig av de andre gruppene. */
     private suspend fun parallellLoop(gruppe: TaskGruppe) {
         delay(gruppe.initialDelay)
-        while (currentCoroutineContext().isActive) {
+        while (true) {
             runJobCheck.shouldRun().fold(
                 ifLeft = { årsak ->
                     if (enableDebuggingLogging) {
@@ -144,7 +145,7 @@ class GruppertTaskExecutor private constructor(
      * Avbryter dreneringen dersom executoren stoppes ([currentCoroutineContext] ikke lenger aktiv).
      * Returnerer første kjøring, slik at kalleren kan avgjøre om gruppen var uten arbeid og logge hvor lang tid den brukte.
      */
-    private suspend fun kjørMedDrenering(gruppe: TaskGruppe): GruppeKjøring {
+    private suspend fun kjørMedDrenering(gruppe: TaskGruppe): Gruppekjøring {
         val førsteKjøring = kjørTasks(gruppe)
         var kjøring = førsteKjøring
         if (!kjøring.feilet) {
@@ -168,19 +169,28 @@ class GruppertTaskExecutor private constructor(
      * @param feilet Om minst én task kastet eller meldte [TaskResultat.Feilet].
      * @param varighet Hvor lang tid alle taskene i gruppen brukte til sammen.
      */
-    private data class GruppeKjøring(val merArbeid: Boolean, val ingenArbeid: Boolean, val feilet: Boolean, val varighet: Duration)
+    private data class Gruppekjøring(
+        val merArbeid: Boolean,
+        val ingenArbeid: Boolean,
+        val feilet: Boolean,
+        val varighet: Duration,
+    ) {
+        fun medResultat(resultat: TaskResultat): Gruppekjøring = when (resultat) {
+            TaskResultat.MerArbeid -> copy(merArbeid = true, ingenArbeid = false)
+            TaskResultat.Ferdig -> copy(ingenArbeid = false)
+            TaskResultat.Feilet -> copy(ingenArbeid = false, feilet = true)
+            TaskResultat.IngenArbeid -> this
+        }
+    }
 
     /**
-     * Kjører taskene i gruppen serielt og returnerer utfallet som [GruppeKjøring].
+     * Kjører taskene i gruppen serielt og returnerer utfallet som [Gruppekjøring].
      * Task-kjøringen er [NonCancellable] slik at en pågående syklus alltid kjøres ferdig ved shutdown.
      * En task som feiler (kaster eller melder [TaskResultat.Feilet]) regnes ikke som [TaskResultat.IngenArbeid], slik at vi aldri melder «ingen arbeid» for en runde med feil.
      * Varigheten logges innenfor correlationId-en, slik at loggen kan kobles til taskenes egne logglinjer.
      */
-    private suspend fun kjørTasks(gruppe: TaskGruppe): GruppeKjøring = withContext(NonCancellable) {
-        var merArbeid = false
-        var ingenArbeid = true
-        var feilet = false
-        var varighet = Duration.ZERO
+    private suspend fun kjørTasks(gruppe: TaskGruppe): Gruppekjøring = withContext(NonCancellable) {
+        var kjøring = Gruppekjøring(merArbeid = false, ingenArbeid = true, feilet = false, varighet = Duration.ZERO)
         withCorrelationIdSuspend(mdcCallIdKey) { correlationId ->
             val start = TimeSource.Monotonic.markNow()
             gruppe.tasks.forEach { task ->
@@ -188,31 +198,17 @@ class GruppertTaskExecutor private constructor(
                 // Kjøringen er NonCancellable, så en CancellationException her kommer fra tasken selv (typisk timeout) og skal bare feile denne tasken, ikke avslutte løkka.
                 // Ekte kansellering av løkka sjekkes av kallerne (isActive) og av delay mellom kjøringene.
                 try {
-                    when (task(correlationId)) {
-                        TaskResultat.MerArbeid -> {
-                            merArbeid = true
-                            ingenArbeid = false
-                        }
-
-                        TaskResultat.Ferdig -> ingenArbeid = false
-
-                        TaskResultat.Feilet -> {
-                            ingenArbeid = false
-                            feilet = true
-                        }
-
-                        TaskResultat.IngenArbeid -> Unit
-                    }
+                    kjøring = kjøring.medResultat(task(correlationId))
                 } catch (throwable: Exception) {
-                    ingenArbeid = false
-                    feilet = true
+                    kjøring = kjøring.copy(ingenArbeid = false, feilet = true)
                     log.error(throwable) { "Feil ved kjøring av task i gruppe '${gruppe.navn}'. correlationId: $correlationId" }
                 }
             }
-            varighet = start.elapsedNow()
-            loggVarighet(gruppe, varighet, ingenArbeid)
+            val varighet = start.elapsedNow()
+            kjøring = kjøring.copy(varighet = varighet)
+            loggVarighet(gruppe, varighet, kjøring.ingenArbeid)
         }
-        GruppeKjøring(merArbeid = merArbeid, ingenArbeid = ingenArbeid, feilet = feilet, varighet = varighet)
+        kjøring
     }
 
     /**

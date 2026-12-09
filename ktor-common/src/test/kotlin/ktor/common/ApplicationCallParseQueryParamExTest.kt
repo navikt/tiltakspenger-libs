@@ -62,6 +62,32 @@ internal class ApplicationCallParseQueryParamExTest {
     }
 
     @Test
+    fun `parseQueryParam returns Left when query parameter is missing and logger is null`() {
+        testApplication {
+            routing {
+                get("/test") {
+                    call.parseQueryParam(
+                        paramName = "value",
+                        parse = { it.toInt() },
+                        errorMessage = "Missing number",
+                        errorCode = "missing_number",
+                        logger = null,
+                    ).fold(
+                        ifLeft = { error -> call.respond400BadRequest(error) },
+                        ifRight = { value -> call.respondJsonString(json = """{"value":$value}""") },
+                    )
+                }
+            }
+
+            val response = client.get("/test")
+
+            response.status shouldBe HttpStatusCode.BadRequest
+            response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
+            response.bodyAsText() shouldEqualJson """{"melding":"Missing number","kode":"missing_number"}"""
+        }
+    }
+
+    @Test
     fun `parseQueryParam returns Left when query parameter is blank`() {
         testApplication {
             routing {
@@ -196,6 +222,32 @@ internal class ApplicationCallParseQueryParamExTest {
                         parse = { it.toInt() },
                         errorMessage = "Invalid number",
                         errorCode = "invalid_number",
+                    ).fold(
+                        ifLeft = { error -> call.respond400BadRequest(error) },
+                        ifRight = { value -> call.respondJsonString(json = """{"value":$value}""") },
+                    )
+                }
+            }
+
+            val response = client.get("/test?value=not-a-number")
+
+            response.status shouldBe HttpStatusCode.BadRequest
+            response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
+            response.bodyAsText() shouldEqualJson """{"melding":"Invalid number","kode":"invalid_number"}"""
+        }
+    }
+
+    @Test
+    fun `parseOptionalQueryParam returns Left when parsing fails and logger is null`() {
+        testApplication {
+            routing {
+                get("/test") {
+                    call.parseOptionalQueryParam(
+                        paramName = "value",
+                        parse = { it.toInt() },
+                        errorMessage = "Invalid number",
+                        errorCode = "invalid_number",
+                        logger = null,
                     ).fold(
                         ifLeft = { error -> call.respond400BadRequest(error) },
                         ifRight = { value -> call.respondJsonString(json = """{"value":$value}""") },

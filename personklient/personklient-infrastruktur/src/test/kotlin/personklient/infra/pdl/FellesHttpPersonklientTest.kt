@@ -230,7 +230,7 @@ internal class FellesHttpPersonklientTest {
     @Test
     fun `transportfeil mappes til NetworkError`() = runTest {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(IOException("simulert nettverksfeil"))
+        transport.leggIKøException(IOException("simulert nettverksfeil"))
         val pdlClient = FellesHttpPersonklient(
             endepunkt = "http://pdl.test/graphql",
             clock = fixedClock,
@@ -250,7 +250,7 @@ internal class FellesHttpPersonklientTest {
     @Test
     fun `feilen bærer feilart og endepunkt videre til konsumentens logging`() = runTest {
         val transport = FakeHttpTransport()
-        transport.leggIKøKast(HttpConnectTimeoutException("HTTP connect timed out"))
+        transport.leggIKøException(HttpConnectTimeoutException("HTTP connect timed out"))
         val pdlClient = FellesHttpPersonklient(
             endepunkt = "http://pdl.test/graphql",
             clock = fixedClock,

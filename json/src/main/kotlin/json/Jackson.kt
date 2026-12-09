@@ -10,6 +10,7 @@ import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.KotlinFeature
 import tools.jackson.module.kotlin.KotlinModule
 import tools.jackson.module.kotlin.readValue
+import java.lang.reflect.Type
 import kotlin.reflect.jvm.javaType
 import kotlin.reflect.typeOf
 
@@ -50,6 +51,13 @@ val objectMapperUtenBanlist: JsonMapper = nyKonfigurertBuilder().build()
 internal fun mapperFor(enforceBanlist: Boolean): JsonMapper =
     if (enforceBanlist) objectMapper else objectMapperUtenBanlist
 
+@PublishedApi
+internal fun <T> deserializeNullableMedType(value: String?, type: Type, enforceBanlist: Boolean): T? {
+    if (value == null) return null
+    val mapper = mapperFor(enforceBanlist)
+    return mapper.readValue(value, mapper.typeFactory.constructType(type))
+}
+
 inline fun <reified K, reified V> ObjectMapper.readMap(value: String): Map<K, V> = readValue(
     value,
     typeFactory.constructType(typeOf<Map<K, V>>().javaType),
@@ -62,7 +70,7 @@ inline fun <reified K, reified V> ObjectMapper.readMap(value: String): Map<K, V>
  * Sett [enforceBanlist] = false kun bevisst (testing/migrering) — det skrur av sjekken og åpner [objectMapperUtenBanlist].
  */
 fun serialize(value: Any, enforceBanlist: Boolean = true): String {
-    krevIkkeBannlistet(value, enforceBanlist)
+    krevIkkeBannlyst(value, enforceBanlist)
     return mapperFor(enforceBanlist).writeValueAsString(value)
 }
 
@@ -105,7 +113,7 @@ inline fun <reified T> deserialize(value: String, enforceBanlist: Boolean = true
  * Banlist-regler: se [BANLIST].
  */
 inline fun <reified T> deserializeNullable(value: String?, enforceBanlist: Boolean = true): T? =
-    value?.let { deserialize<T>(it, enforceBanlist) }
+    deserializeNullableMedType(value, typeOf<T>().javaType, enforceBanlist)
 
 /**
  * Deserialiserer JSON til `Map<K, V>` med bevart nøkkel- og verdi-type.
@@ -119,7 +127,7 @@ inline fun <reified K, reified V> deserializeMap(value: String, enforceBanlist: 
  * Banlist-regler: se [BANLIST].
  */
 inline fun <reified K, reified V> deserializeMapNullable(value: String?, enforceBanlist: Boolean = true): Map<K, V>? =
-    value?.let { deserializeMap<K, V>(it, enforceBanlist) }
+    deserializeNullableMedType(value, typeOf<Map<K, V>>().javaType, enforceBanlist)
 
 /**
  * Deserialiserer JSON til `List<T>`.
@@ -134,7 +142,7 @@ inline fun <reified T> deserializeList(value: String, enforceBanlist: Boolean = 
  * Banlist-regler: se [BANLIST].
  */
 inline fun <reified T> deserializeListNullable(value: String?, enforceBanlist: Boolean = true): List<T>? =
-    value?.let { deserializeList<T>(it, enforceBanlist) }
+    deserializeNullableMedType(value, typeOf<List<T>>().javaType, enforceBanlist)
 
 /**
  * Parser JSON til [JsonNode] uten å materialisere typer.

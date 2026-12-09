@@ -127,7 +127,7 @@ class TiltakshistorikkKlientTest {
     @Test
     fun `timeout retryes og gir Left`() = runTest {
         val transport = FakeHttpTransport().apply {
-            leggIKøKastForAlleForsøk(HttpTimeoutException("simulert timeout"), maksForsøk = 3)
+            leggIKøExceptionForAlleForsøk(HttpTimeoutException("simulert timeout"), maksForsøk = 3)
         }
 
         val feil = klient(transport).hentTiltakshistorikk(nonEmptyListOf(fnr), correlationId).leftOrNull().shouldNotBeNull()
@@ -139,7 +139,7 @@ class TiltakshistorikkKlientTest {
     @Test
     fun `nettverksfeil gir Left`() = runTest {
         val transport = FakeHttpTransport().apply {
-            leggIKøKastForAlleForsøk(IOException("simulert nettverksfeil"), maksForsøk = 3)
+            leggIKøExceptionForAlleForsøk(IOException("simulert nettverksfeil"), maksForsøk = 3)
         }
 
         val feil = klient(transport).hentTiltakshistorikk(nonEmptyListOf(fnr), correlationId).leftOrNull().shouldNotBeNull()

@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Kontraktstester for [FakeHttpTransport] — testinfraen konsumentene skal stole på i steg 3+.
- * Kontrakten: ren FIFO, høylytt feil ved tom kø, ekte serialisering i leggIKøJson, komplett body-drenering og trådsikkerhet.
+ * Kontrakten: ren FIFO, høylytt feil ved tom kø, ekte serialisering i leggIKøJson, komplett body-lesing og trådsikkerhet.
  */
 internal class FakeHttpTransportTest {
     private val uri = URI.create("http://fake.test/ressurs")
@@ -33,7 +33,7 @@ internal class FakeHttpTransportTest {
         val transport = FakeHttpTransport()
         val klient = fakeHttpKlient(transport)
 
-        shouldThrowWithMessage<AssertionError>("FakeHttpTransport mangler køet svar for GET $uri") {
+        shouldThrowWithMessage<AssertionError>("FakeHttpTransport mangler svar i køen for GET $uri") {
             klient.getJson<TestResponseDto>(uri)
         }
     }
@@ -60,7 +60,7 @@ internal class FakeHttpTransportTest {
 
     @Test
     fun `dto som ikke matcher forventet form gir ekte DeserializationError - ikke stille cast`() = runTest {
-        // Med gamle HttpKlientFake ble en køet DTO castet med isInstance; nå kjører produksjonens Jackson og form-avvik fanges for ekte.
+        // Med gamle HttpKlientFake ble en DTO i køen castet med isInstance; nå kjører produksjonens Jackson og form-avvik fanges for ekte.
         val transport = FakeHttpTransport()
         transport.leggIKøJson(TestRequestDto(id = "feil-form", antall = 1))
         val klient = fakeHttpKlient(transport)
@@ -90,13 +90,13 @@ internal class FakeHttpTransportTest {
         transport.reset()
 
         transport.mottatteKall shouldHaveSize 0
-        shouldThrowWithMessage<AssertionError>("FakeHttpTransport mangler køet svar for GET $uri") {
+        shouldThrowWithMessage<AssertionError>("FakeHttpTransport mangler svar i køen for GET $uri") {
             klient.getJson<TestResponseDto>(uri)
         }
     }
 
     @Test
-    fun `request-body dreneres til bodyBytes og bodyTekst ved mottak`() = runTest {
+    fun `request-body leses til bodyBytes og bodyTekst ved mottak`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøTomRespons()
         val klient = fakeHttpKlient(transport)
@@ -121,7 +121,18 @@ internal class FakeHttpTransportTest {
     }
 
     @Test
-    fun `stor request-body dreneres komplett`() = runTest {
+    fun `request uten BodyPublisher gir tom bodyBytes`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøTomRespons()
+        val request = java.net.http.HttpRequest.newBuilder().uri(uri).GET().build()
+
+        transport.send(request)
+
+        transport.mottatteKall.single().bodyBytes.size shouldBe 0
+    }
+
+    @Test
+    fun `stor request-body leses komplett`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøTomRespons()
         val klient = fakeHttpKlient(transport)
@@ -133,7 +144,7 @@ internal class FakeHttpTransportTest {
     }
 
     @Test
-    fun `tom tekst-body gir tom bodyBytes uten drenering`() = runTest {
+    fun `tom tekst-body gir tom bodyBytes uten lesing`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøTomRespons()
         val klient = fakeHttpKlient(transport)
@@ -144,7 +155,7 @@ internal class FakeHttpTransportTest {
     }
 
     @Test
-    fun `publisher som feiler under drenering gir AssertionError med årsak`() = runTest {
+    fun `publisher som feiler under lesing gir AssertionError med årsak`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøTomRespons()
         val request = java.net.http.HttpRequest.newBuilder().uri(uri).method("POST", FeilendePublisher()).build()
@@ -155,12 +166,12 @@ internal class FakeHttpTransportTest {
     }
 
     @Test
-    fun `publisher som aldri fullfører gir AssertionError etter drenerings-timeout`() = runTest {
-        val transport = FakeHttpTransport(dreneringsTimeout = 50.milliseconds)
+    fun `publisher som aldri fullfører gir AssertionError etter lesetimeout`() = runTest {
+        val transport = FakeHttpTransport(leseTimeout = 50.milliseconds)
         transport.leggIKøTomRespons()
         val request = java.net.http.HttpRequest.newBuilder().uri(uri).method("POST", HengendePublisher()).build()
 
-        shouldThrowWithMessage<AssertionError>("Timet ut ved drenering av request-body i FakeHttpTransport for POST $uri") {
+        shouldThrowWithMessage<AssertionError>("Timeout ved lesing av request-body i FakeHttpTransport for POST $uri") {
             transport.send(request)
         }
     }
@@ -214,10 +225,10 @@ internal class FakeHttpTransportTest {
     }
 
     @Test
-    fun `leggIKøKastForAlleForsøk mater hvert retry-forsøk`() = runTest {
+    fun `leggIKøExceptionForAlleForsøk mater hvert retry-forsøk`() = runTest {
         val transport = FakeHttpTransport()
         // Uten maksForsøk-argument: default-verdien (4) skal matche flåtens Retry.Fast-standard.
-        transport.leggIKøKastForAlleForsøk(IOException("connection reset"))
+        transport.leggIKøExceptionForAlleForsøk(IOException("connection reset"))
         val klient = fakeHttpKlient(transport, retry = Retry.Fast(maksForsøk = 4, delay = ZERO))
 
         klient.getJson<TestResponseDto>(uri).swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.NetworkError>()
@@ -225,7 +236,7 @@ internal class FakeHttpTransportTest {
     }
 }
 
-/** Publisher som feiler ved drenering — simulerer en defekt BodyPublisher-implementasjon. */
+/** Publisher som feiler ved lesing — simulerer en defekt BodyPublisher-implementasjon. */
 private class FeilendePublisher : java.net.http.HttpRequest.BodyPublisher {
     override fun contentLength(): Long = 10L
 
@@ -235,7 +246,7 @@ private class FeilendePublisher : java.net.http.HttpRequest.BodyPublisher {
     }
 }
 
-/** Publisher som aldri leverer noe — trigger drenerings-timeouten. */
+/** Publisher som aldri leverer noe — trigger lesetimeouten. */
 private class HengendePublisher : java.net.http.HttpRequest.BodyPublisher {
     override fun contentLength(): Long = 10L
 

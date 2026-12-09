@@ -1,83 +1,85 @@
 package no.nav.tiltakspenger.libs.jobber
 
+import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import org.junit.jupiter.api.Test
 
 internal class RunCheckFactoryTest {
+    private class FakeLeaderPodLookup(
+        private val svar: (localHostName: String) -> Either<LeaderPodLookupFeil, Boolean> = { true.right() },
+    ) : LeaderPodLookup {
+        val mottatteVertsnavn = mutableListOf<String>()
+
+        override fun amITheLeader(localHostName: String): Either<LeaderPodLookupFeil, Boolean> {
+            mottatteVertsnavn.add(localHostName)
+            return svar(localHostName)
+        }
+    }
+
     @Test
     fun `leaderpod - ikke leder`() {
-        val mock = mockk<LeaderPodLookup> {
-            every { amITheLeader(any()) } returns false.right()
-        }
-        RunCheckFactory(leaderPodLookup = mock, isReady = { true }).let {
+        val fake = FakeLeaderPodLookup { false.right() }
+        RunCheckFactory(leaderPodLookup = fake, isReady = { true }).let {
             it.leaderPod().shouldRun() shouldBe JobbSkalIkkeKjøre.IkkeLederPod.left()
-            verify(exactly = 1) { mock.amITheLeader(any()) }
+            fake.mottatteVertsnavn shouldHaveSize 1
         }
     }
 
     @Test
     fun `leaderpod - er leder`() {
-        val mock = mockk<LeaderPodLookup> {
-            every { amITheLeader(any()) } returns true.right()
-        }
-        RunCheckFactory(leaderPodLookup = mock, isReady = { true }).let {
+        val fake = FakeLeaderPodLookup { true.right() }
+        RunCheckFactory(leaderPodLookup = fake, isReady = { true }).let {
             it.leaderPod().shouldRun() shouldBe Unit.right()
-            verify(exactly = 1) { mock.amITheLeader(any()) }
+            fake.mottatteVertsnavn shouldHaveSize 1
         }
     }
 
     @Test
     fun `leaderpod - oppslag feilet`() {
-        val mock = mockk<LeaderPodLookup> {
-            every { amITheLeader(any()) } returns LeaderPodLookupFeil.Ikke2xx(500, "").left()
-        }
-        RunCheckFactory(leaderPodLookup = mock, isReady = { true }).let {
+        val fake = FakeLeaderPodLookup { LeaderPodLookupFeil.Ikke2xx(500, "").left() }
+        RunCheckFactory(leaderPodLookup = fake, isReady = { true }).let {
             it.leaderPod().shouldRun() shouldBe
                 JobbSkalIkkeKjøre.LederpodOppslagFeilet(LeaderPodLookupFeil.Ikke2xx(500, "")).left()
-            verify(exactly = 1) { mock.amITheLeader(any()) }
+            fake.mottatteVertsnavn shouldHaveSize 1
         }
     }
 
     @Test
     fun `leaderpod - oppslag kaster exception`() {
-        val mock = mockk<LeaderPodLookup> {
-            every { amITheLeader(any()) } throws IllegalStateException("boom")
-        }
+        val fake = FakeLeaderPodLookup { throw IllegalStateException("boom") }
 
         LeaderPod(
-            leaderPodLookup = mock,
+            leaderPodLookup = fake,
             localHostNameProvider = { "pod-1" },
         ).shouldRun().leftOrNull().shouldBeInstanceOf<JobbSkalIkkeKjøre.LederpodOppslagKastet>()
 
-        verify(exactly = 1) { mock.amITheLeader("pod-1") }
+        fake.mottatteVertsnavn shouldBe listOf("pod-1")
     }
 
     @Test
     fun `leaderpod - vertsnavnoppslag kaster exception`() {
-        val mock = mockk<LeaderPodLookup>()
+        val fake = FakeLeaderPodLookup()
         LeaderPod(
-            leaderPodLookup = mock,
+            leaderPodLookup = fake,
             localHostNameProvider = { throw IllegalStateException("boom") },
         ).shouldRun().leftOrNull().shouldBeInstanceOf<JobbSkalIkkeKjøre.VertsnavnOppslagKastet>()
 
-        verify(exactly = 0) { mock.amITheLeader(any()) }
+        fake.mottatteVertsnavn shouldBe emptyList()
     }
 
     @Test
     fun `isready - ikke klar`() {
-        RunCheckFactory(leaderPodLookup = mockk(), isReady = { false })
+        RunCheckFactory(leaderPodLookup = FakeLeaderPodLookup(), isReady = { false })
             .isReady().shouldRun() shouldBe JobbSkalIkkeKjøre.IkkeKlar.left()
     }
 
     @Test
     fun `isready - klar`() {
-        RunCheckFactory(leaderPodLookup = mockk(), isReady = { true })
+        RunCheckFactory(leaderPodLookup = FakeLeaderPodLookup(), isReady = { true })
             .isReady().shouldRun() shouldBe Unit.right()
     }
 }

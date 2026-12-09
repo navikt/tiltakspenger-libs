@@ -280,9 +280,14 @@ class SakTilMeldekortApiDTOTest {
 
     @Test
     fun `meldeperiodebehandling sine dager må ligge innenfor perioden`() {
-        val utenforDag = dag(dato = LocalDate.of(2024, 2, 1))
+        val førPeriode = dag(dato = LocalDate.of(2023, 12, 31))
         shouldThrow<IllegalArgumentException> {
-            meldeperiodebehandling(periode = periode1, dager = listOf(utenforDag))
+            meldeperiodebehandling(periode = periode1, dager = listOf(førPeriode))
+        }.message shouldBe "Alle dager må ligge innenfor meldeperioden 2024-01-01 - 2024-01-14, men var [2023-12-31]"
+
+        val etterPeriode = dag(dato = LocalDate.of(2024, 2, 1))
+        shouldThrow<IllegalArgumentException> {
+            meldeperiodebehandling(periode = periode1, dager = listOf(etterPeriode))
         }.message shouldBe "Alle dager må ligge innenfor meldeperioden 2024-01-01 - 2024-01-14, men var [2024-02-01]"
     }
 

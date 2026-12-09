@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -32,4 +34,8 @@ dependencies {
     // Netty trengs i test for å låse Netty sin "event executor terminated"-streng (DefaultEventExecutor).
     testImplementation(libs.ktor.server.netty)
     testImplementation(libs.kotlinx.coroutines.test.jvm)
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }

@@ -1,5 +1,6 @@
 package no.nav.tiltakspenger.libs.ktor.common
 
+import io.github.oshai.kotlinlogging.KLogger
 import io.kotest.assertions.json.shouldEqualJson
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
@@ -50,6 +51,29 @@ internal class ApplicationCallParseParamExTest {
             routing {
                 post("/test") {
                     call.parseBody<TestRequestBody>().fold(
+                        ifLeft = { error -> call.respond400BadRequest(error) },
+                        ifRight = { body -> call.respondJsonString(json = """{"name":"${body.name}"}""") },
+                    )
+                }
+            }
+
+            val response = client.post("/test") {
+                contentType(ContentType.Application.Json)
+                setBody("not json")
+            }
+
+            response.status shouldBe HttpStatusCode.BadRequest
+            response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
+            response.bodyAsText() shouldEqualJson """{"melding":"Kunne ikke deserialisere request","kode":"ugyldig_request"}"""
+        }
+    }
+
+    @Test
+    fun `parseBody returns Left when body is invalid and logger is null`() {
+        testApplication {
+            routing {
+                post("/test") {
+                    call.parseBody<TestRequestBody>(logger = null).fold(
                         ifLeft = { error -> call.respond400BadRequest(error) },
                         ifRight = { body -> call.respondJsonString(json = """{"name":"${body.name}"}""") },
                     )
@@ -264,6 +288,75 @@ internal class ApplicationCallParseParamExTest {
             response.status shouldBe HttpStatusCode.OK
             response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
             response.bodyAsText() shouldEqualJson """{"vedtakId":"$vedtakId"}"""
+        }
+    }
+
+    @Test
+    fun `parse-hjelpere håndterer både satt logger og null logger`() {
+        for (logger: KLogger? in listOf(DEFAULT_APPLICATION_CALL_EX_LOGGER, null)) {
+            testApplication {
+                routing {
+                    post("/body") {
+                        call.parseBody<TestRequestBody>(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { body -> call.respondJsonString(json = """{"name":"${body.name}"}""") },
+                        )
+                    }
+                    get("/param/{value}") {
+                        call.parseParam(
+                            paramName = "value",
+                            parse = { it.toInt() },
+                            errorMessage = "Invalid number",
+                            errorCode = "invalid_number",
+                            logger = logger,
+                        ).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { value -> call.respondJsonString(json = """{"value":$value}""") },
+                        )
+                    }
+                    get("/behandling/{behandlingId}") {
+                        call.parseRammebehandlingId(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { id -> call.respondJsonString(json = """{"id":"$id"}""") },
+                        )
+                    }
+                    get("/sak/{sakId}") {
+                        call.parseSakId(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { id -> call.respondJsonString(json = """{"id":"$id"}""") },
+                        )
+                    }
+                    get("/søknad/{søknadId}") {
+                        call.parseSøknadId(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { id -> call.respondJsonString(json = """{"id":"$id"}""") },
+                        )
+                    }
+                    get("/meldekort/{meldekortId}") {
+                        call.parseMeldekortId(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { id -> call.respondJsonString(json = """{"id":"$id"}""") },
+                        )
+                    }
+                    get("/vedtak/{vedtakId}") {
+                        call.parseVedtakId(logger = logger).fold(
+                            ifLeft = { error -> call.respond400BadRequest(error) },
+                            ifRight = { id -> call.respondJsonString(json = """{"id":"$id"}""") },
+                        )
+                    }
+                }
+
+                client.post("/body") {
+                    contentType(ContentType.Application.Json)
+                    setBody("not json")
+                }.status shouldBe HttpStatusCode.BadRequest
+                client.get("/param/not-a-number").status shouldBe HttpStatusCode.BadRequest
+                client.get("/behandling/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/sak/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/søknad/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/meldekort/ugyldig").status shouldBe HttpStatusCode.BadRequest
+                client.get("/vedtak/ugyldig").status shouldBe HttpStatusCode.BadRequest
+            }
         }
     }
 

@@ -175,7 +175,7 @@ class PdlIdentklientTest {
 
     @Test
     fun `nettverksfeil gir KallFeilet`() = runTest {
-        val transport = FakeHttpTransport().apply { leggIKøKast(IOException("simulert nettverksfeil")) }
+        val transport = FakeHttpTransport().apply { leggIKøException(IOException("simulert nettverksfeil")) }
 
         val feil = klient(transport).hentNåværendeOgHistoriskeFnr(fnr).leftOrNull().shouldNotBeNull()
 

@@ -22,6 +22,9 @@ internal class HttpKlientResponseTest {
         shouldThrowWithMessage<IllegalArgumentException>("statusCode må være en tresifret HTTP-statuskode") {
             HttpKlientResponse(statusCode = 99, body = "x", metadata = tomMetadata())
         }
+        shouldThrowWithMessage<IllegalArgumentException>("statusCode må være en tresifret HTTP-statuskode") {
+            HttpKlientResponse(statusCode = 1000, body = "x", metadata = tomMetadata())
+        }
         HttpKlientResponse(statusCode = 999, body = "x", metadata = tomMetadata(rawResponseString = "")).statusCode shouldBe 999
     }
 

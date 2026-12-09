@@ -15,10 +15,14 @@ data class Navn(
 
 fun avklarNavn(navn: List<Navn>): Either<FellesPersonklientError, Navn> {
     if (navn.isEmpty()) return FellesPersonklientError.IngenNavnFunnet.left()
-    return navn
+    val gyldigNavn = navn
         .sortedByDescending { getEndringstidspunktOrNull(it) }
-        .firstOrNull { !kildeErUdokumentert(it.metadata) }?.right()
-        ?: FellesPersonklientError.NavnKunneIkkeAvklares.left()
+        .firstOrNull { !kildeErUdokumentert(it.metadata) }
+    return if (gyldigNavn != null) {
+        gyldigNavn.right()
+    } else {
+        FellesPersonklientError.NavnKunneIkkeAvklares.left()
+    }
 }
 
 fun kildeErUdokumentert(metadata: EndringsMetadata) =

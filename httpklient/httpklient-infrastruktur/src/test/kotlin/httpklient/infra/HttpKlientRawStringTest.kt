@@ -9,11 +9,16 @@ import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.FnrGenerator
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
+import no.nav.tiltakspenger.libs.httpklient.Timeoutfase
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.TransportRespons
 import org.junit.jupiter.api.Test
 import java.net.URI
+import java.net.http.HttpConnectTimeoutException
+import java.net.http.HttpTimeoutException
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
 
 /**
  * De lesbare tekstrepresentasjonene i metadata: trunkering ved [MAKS_RAW_STRING_LENGDE] og maskering av sensitiv tekst-body.
@@ -119,5 +124,49 @@ internal class HttpKlientRawStringTest {
         val response = klient.postTekst<Unit>(uri, tekst = "ufarlig tekst").getOrFail()
 
         response.metadata.rawRequestString shouldContain "ufarlig tekst"
+    }
+
+    @Test
+    fun `xml og +xml behandles som tekstlig innhold i rawResponseString`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøBytes("<ok/>".toByteArray(), contentType = "application/xml")
+        transport.leggIKøBytes("<problem/>".toByteArray(), contentType = "application/problem+xml")
+        val klient = fakeHttpKlient(transport)
+
+        klient.getPdf(uri).getOrFail().metadata.rawResponseString shouldBe "<ok/>"
+        klient.getPdf(uri).getOrFail().metadata.rawResponseString shouldBe "<problem/>"
+    }
+
+    @Test
+    fun `andre parametre i Content-Type enn charset og andre headere før Content-Type håndteres`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKø(
+            TransportRespons(
+                statusCode = 200,
+                headere = mapOf(
+                    "X-Annen" to listOf("verdi"),
+                    "Content-Type" to listOf("text/plain; boundary=abc"),
+                ),
+                body = "blåbær".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        val klient = fakeHttpKlient(transport)
+
+        klient.getPdf(uri).getOrFail().metadata.rawResponseString shouldBe "blåbær"
+    }
+
+    @Test
+    fun `CompletionException og ExecutionException pakkes ut til årsak eller beholdes når årsak mangler`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøException(CompletionException(HttpTimeoutException("svar")))
+        transport.leggIKøException(CompletionException(null))
+        transport.leggIKøException(ExecutionException(HttpConnectTimeoutException("oppkobling")))
+        transport.leggIKøException(ExecutionException(null))
+        val klient = fakeHttpKlient(transport)
+
+        klient.getPdf(uri).swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.Timeout>().fase shouldBe Timeoutfase.Svar
+        klient.getPdf(uri).swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.NetworkError>().throwable.shouldBeInstanceOf<CompletionException>()
+        klient.getPdf(uri).swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.Timeout>().fase shouldBe Timeoutfase.Oppkobling
+        klient.getPdf(uri).swap().getOrNull()!!.shouldBeInstanceOf<HttpKlientError.NetworkError>().throwable.shouldBeInstanceOf<ExecutionException>()
     }
 }

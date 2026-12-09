@@ -1,3 +1,5 @@
+import no.nav.tiltakspenger.byggelogikk.Grendekning
+
 plugins {
     id("no.nav.tiltakspenger.bibliotek")
     id("no.nav.tiltakspenger.dekning")
@@ -24,6 +26,10 @@ dependencies {
 
     testImplementation(project(":test-common"))
     testImplementation(libs.ktor.server.test.host)
+}
+
+dekning {
+    grener = Grendekning.KREVES
 }
 
 // WireMock og Testcontainers bruker selv Apache HttpClient 5, og modulen eksponerer dem videre.

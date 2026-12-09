@@ -1,5 +1,7 @@
 package no.nav.tiltakspenger.libs.texas
 
+import arrow.core.Either
+import arrow.core.getOrElse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.auth.AuthScheme
@@ -43,9 +45,9 @@ class TexasAuthenticationProvider(
         }
 
         val introspectResponse =
-            try {
+            Either.catch {
                 texasClient.introspectToken(token, identityProvider)
-            } catch (e: Exception) {
+            }.getOrElse { e ->
                 log.error { "unauthenticated: introspect request failed: ${e.message}" }
                 context.loginChallenge(AuthenticationFailedCause.Error(e.message ?: "introspect request failed"))
                 return

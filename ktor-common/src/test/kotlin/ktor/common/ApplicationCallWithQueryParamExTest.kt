@@ -1,5 +1,6 @@
 package no.nav.tiltakspenger.libs.ktor.common
 
+import io.github.oshai.kotlinlogging.KLogger
 import io.kotest.assertions.json.shouldEqualJson
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
@@ -302,6 +303,41 @@ internal class ApplicationCallWithQueryParamExTest {
             response.status shouldBe HttpStatusCode.BadRequest
             response.headers["Content-Type"] shouldBe "application/json; charset=UTF-8"
             response.bodyAsText() shouldEqualJson """{"melding":"Invalid number","kode":"invalid_number"}"""
+        }
+    }
+
+    @Test
+    fun `withQueryParam og withOptionalQueryParam håndterer både satt logger og null logger`() {
+        for (logger: KLogger? in listOf(DEFAULT_APPLICATION_CALL_EX_LOGGER, null)) {
+            testApplication {
+                routing {
+                    get("/required") {
+                        call.withQueryParam(
+                            paramName = "value",
+                            parse = { it.toInt() },
+                            errorMessage = "Invalid number",
+                            errorCode = "invalid_number",
+                            logger = logger,
+                        ) { value ->
+                            call.respondJsonString(json = """{"value":$value}""")
+                        }
+                    }
+                    get("/optional") {
+                        call.withOptionalQueryParam(
+                            paramName = "value",
+                            parse = { it.toInt() },
+                            errorMessage = "Invalid number",
+                            errorCode = "invalid_number",
+                            logger = logger,
+                        ) { value ->
+                            call.respondJsonString(json = """{"value":$value}""")
+                        }
+                    }
+                }
+
+                client.get("/required?value=invalid").status shouldBe HttpStatusCode.BadRequest
+                client.get("/optional?value=invalid").status shouldBe HttpStatusCode.BadRequest
+            }
         }
     }
 }

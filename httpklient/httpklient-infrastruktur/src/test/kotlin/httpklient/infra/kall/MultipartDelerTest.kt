@@ -17,12 +17,14 @@ internal class MultipartDelerTest {
         val to = MultipartDeler(nonEmptyListOf(del("file0"), del("file1")))
 
         // Verdilikheten kommer fra MultipartDel.equals; uten den ville dette vært referansesammenligning av delene.
+        (en == to) shouldBe true
         en shouldBe to
         en.hashCode() shouldBe to.hashCode()
     }
 
     @Test
     fun `samlinger med ulike deler er ulike`() {
+        (MultipartDeler(del("file0")) == MultipartDeler(del("file1"))) shouldBe false
         MultipartDeler(del("file0")) shouldNotBe MultipartDeler(del("file1"))
         MultipartDeler(del()) shouldNotBe MultipartDeler(nonEmptyListOf(del("file0"), del("file1")))
         MultipartDeler(del(innhold = byteArrayOf(1))) shouldNotBe MultipartDeler(del(innhold = byteArrayOf(2)))

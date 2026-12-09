@@ -9,14 +9,12 @@ import no.nav.tiltakspenger.libs.persistering.infra.PostgresSessionContext.Compa
 import no.nav.tiltakspenger.libs.persistering.infra.PostgresTransactionContext.Companion.withSession
 import no.nav.tiltakspenger.libs.persistering.infra.PostgresTransactionContext.Companion.withTransaction
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.parallel.Execution
-import org.junit.jupiter.api.parallel.ExecutionMode
 import org.postgresql.ds.PGSimpleDataSource
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import java.util.UUID
 import javax.sql.DataSource
 
-@Execution(ExecutionMode.SAME_THREAD)
 internal class PostgresTransactionContextTest {
 
     companion object {
@@ -32,6 +30,8 @@ internal class PostgresTransactionContextTest {
         private val logger = KotlinLogging.logger { }
 
         private val sessionCounter = SessionCounter(logger)
+
+        private fun uniktTabellnavn(prefiks: String): String = "${prefiks}_${UUID.randomUUID().toString().replace("-", "")}"
     }
 
     @Test
@@ -62,19 +62,20 @@ internal class PostgresTransactionContextTest {
 
     @Test
     fun `flere operasjoner i en transaksjon`() {
+        val tabell = uniktTabellnavn("test")
         val tx = PostgresTransactionContext(dataSource, sessionCounter)
         tx.withTransaction { session ->
 
             session.run(
-                queryOf("create table test (test varchar not null)").asExecute,
+                queryOf("create table $tabell (test varchar not null)").asExecute,
             )
 
             session.run(
-                queryOf("insert into test (test) values ('Hello') ").asExecute,
+                queryOf("insert into $tabell (test) values ('Hello') ").asExecute,
             )
 
             session.run(
-                queryOf("insert into test (test) values ('World') ").asExecute,
+                queryOf("insert into $tabell (test) values ('World') ").asExecute,
             )
         }
         tx.isClosed() shouldBe true
@@ -83,7 +84,7 @@ internal class PostgresTransactionContextTest {
         sx.withSession { session ->
             val resultat = session.run(
                 queryOf(
-                    "select * from test",
+                    "select * from $tabell",
                 ).map { row ->
                     row.string("test")
                 }.asList,
@@ -96,9 +97,10 @@ internal class PostgresTransactionContextTest {
 
     @Test
     fun rollback() {
+        val tabell = uniktTabellnavn("rollback")
         PostgresSessionContext(dataSource, sessionCounter).withSession { session ->
             session.run(
-                queryOf("create table rollback (test varchar not null)").asExecute,
+                queryOf("create table $tabell (test varchar not null)").asExecute,
             )
         }
 
@@ -106,11 +108,11 @@ internal class PostgresTransactionContextTest {
         Either.catch {
             tx.withTransaction { session ->
                 session.run(
-                    queryOf("insert into rollback (test) values ('Hello') ").asExecute,
+                    queryOf("insert into $tabell (test) values ('Hello') ").asExecute,
                 )
 
                 session.run(
-                    queryOf("insert into rollback (test) values ('World') ").asExecute,
+                    queryOf("insert into $tabell (test) values ('World') ").asExecute,
                 )
 
                 throw IllegalStateException("Rollback")
@@ -122,7 +124,7 @@ internal class PostgresTransactionContextTest {
         sx.withSession { session ->
             val resultat = session.run(
                 queryOf(
-                    "select * from rollback",
+                    "select * from $tabell",
                 ).map { row ->
                     row.string("test")
                 }.asList,
@@ -133,6 +135,7 @@ internal class PostgresTransactionContextTest {
 
     @Test
     suspend fun `onSuccess callback`() {
+        val tabell = uniktTabellnavn("test_success")
         val tx = PostgresTransactionContext(dataSource, sessionCounter)
         var onSuccessCalled = false
 
@@ -142,11 +145,11 @@ internal class PostgresTransactionContextTest {
 
         tx.withTransaction { session ->
             session.run(
-                queryOf("create table testSuccess (test varchar not null)").asExecute,
+                queryOf("create table $tabell (test varchar not null)").asExecute,
             )
 
             session.run(
-                queryOf("insert into testSuccess (test) values ('Hello world!') ").asExecute,
+                queryOf("insert into $tabell (test) values ('Hello world!') ").asExecute,
             )
         }
 
@@ -155,6 +158,7 @@ internal class PostgresTransactionContextTest {
 
     @Test
     suspend fun `onError callback`() {
+        val tabell = uniktTabellnavn("test_error")
         val tx = PostgresTransactionContext(dataSource, sessionCounter)
         var onErrorCalled = false
 
@@ -165,11 +169,11 @@ internal class PostgresTransactionContextTest {
         Either.catch {
             tx.withTransaction { session ->
                 session.run(
-                    queryOf("create table testError (test varchar not null)").asExecute,
+                    queryOf("create table $tabell (test varchar not null)").asExecute,
                 )
 
                 session.run(
-                    queryOf("insert into testError (notTest) values ('Goodbye cruel world!') ").asExecute,
+                    queryOf("insert into $tabell (notTest) values ('Goodbye cruel world!') ").asExecute,
                 )
             }
         }

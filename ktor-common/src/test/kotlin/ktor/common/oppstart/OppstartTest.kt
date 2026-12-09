@@ -725,4 +725,42 @@ class OppstartTest {
         signalisert shouldBe listOf("sist")
         avbrutt shouldBe true
     }
+
+    @Test
+    fun `starter ikke bakgrunnsprosesser dersom ApplicationStopPreparing har startet før ServerReady`() = testApplication {
+        val antallStarter = AtomicInteger(0)
+        lateinit var app: Application
+        application {
+            app = this
+            val readiness = Readiness()
+            routing { healthRoutes(readiness::erKlar) }
+            konfigurerLivssyklus(
+                log = log,
+                readiness = readiness,
+                startBakgrunnsprosesser = {
+                    antallStarter.incrementAndGet()
+                    emptyList()
+                },
+            )
+        }
+
+        client.get("/isalive").status shouldBe HttpStatusCode.OK
+
+        app.monitor.raise(ApplicationStopPreparing, app.environment)
+        app.monitor.raise(ServerReady, app.environment)
+
+        antallStarter.get() shouldBe 0
+        client.get("/isready").bodyAsText() shouldBe "NOT READY"
+    }
+
+    @Test
+    fun `Miljøverdi velger riktig verdi for NAIS og lokalt`() {
+        val lik = Miljøverdi.lik("felles")
+        lik.forMiljø(isNais = true) shouldBe "felles"
+        lik.forMiljø(isNais = false) shouldBe "felles"
+
+        val ulik = Miljøverdi.ulik(nais = "prod-verdi", lokal = "lokal-verdi")
+        ulik.forMiljø(isNais = true) shouldBe "prod-verdi"
+        ulik.forMiljø(isNais = false) shouldBe "lokal-verdi"
+    }
 }

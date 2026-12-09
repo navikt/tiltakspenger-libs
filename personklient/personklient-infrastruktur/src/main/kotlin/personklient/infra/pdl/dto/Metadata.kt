@@ -12,7 +12,7 @@ data class Endring(
 
 fun List<Endring>.nyeste(): Endring? = this
     .filter { it.registrert != null }
-    .maxByOrNull { it.registrert!! }
+    .maxWithOrNull(compareBy { it.registrert })
 
 data class EndringsMetadata(
     val endringer: List<Endring> = emptyList(),

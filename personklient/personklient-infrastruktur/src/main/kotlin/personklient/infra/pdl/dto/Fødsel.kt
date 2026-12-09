@@ -17,7 +17,10 @@ internal fun String.isFreg() = this.equals(FREG, ignoreCase = true)
 
 fun avklarFødsel(foedsler: List<Fødsel>): Either<FellesPersonklientError, Fødsel> {
     val foedslerSortert = foedsler.sortedByDescending { getEndringstidspunktOrNull(it) }
-    val foedselFreg = foedslerSortert.find { it.metadata.master.isFreg() }
-    return foedselFreg?.right() ?: foedslerSortert.firstOrNull()?.right()
-        ?: FellesPersonklientError.FødselKunneIkkeAvklares.left()
+    val valgt = foedslerSortert.find { it.metadata.master.isFreg() } ?: foedslerSortert.firstOrNull()
+    return if (valgt != null) {
+        valgt.right()
+    } else {
+        FellesPersonklientError.FødselKunneIkkeAvklares.left()
+    }
 }

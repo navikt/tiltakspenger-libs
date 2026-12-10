@@ -175,4 +175,20 @@ internal class HttpKlientErrorTest {
         // Feilen skal peke konsumenten mot riktig metode, siden tom body nesten alltid betyr en status uten body.
         deserializationError.throwable.message shouldContain "getJsonEllerNull"
     }
+
+    @Test
+    fun `returnerer DeserializationError ved json null i vellykket respons`() = runTest {
+        // Jackson returnerer Java-null for gyldig JSON-null uten å kaste, som ikke skal slippe forbi non-null-kontrakten.
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        val klient = fakeHttpKlient(transport)
+
+        val error = klient.getJson<TestResponseDto>(URI.create("http://feil.test/json-null")).swap().getOrNull()!!
+
+        val deserializationError = error.shouldBeInstanceOf<HttpKlientError.DeserializationError>()
+        deserializationError.statusCode shouldBe 200
+        deserializationError.body shouldBe "null"
+        deserializationError.metadata.rawResponseString shouldBe "null"
+        deserializationError.throwable.shouldBeInstanceOf<IllegalStateException>()
+    }
 }

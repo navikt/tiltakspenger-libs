@@ -117,4 +117,15 @@ internal class HttpKlientEllerNullTest {
 
         error.shouldBeInstanceOf<HttpKlientError.DeserializationError>()
     }
+
+    @Test
+    fun `json null på ikke-null-status gir DeserializationError også for EllerNull`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        val klient = fakeHttpKlient(transport)
+
+        val error = klient.getJsonEllerNull<TestResponseDto>(uri).swap().getOrNull()!!
+
+        error.shouldBeInstanceOf<HttpKlientError.DeserializationError>().body shouldBe "null"
+    }
 }

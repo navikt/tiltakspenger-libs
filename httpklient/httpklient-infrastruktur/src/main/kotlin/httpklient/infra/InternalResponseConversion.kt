@@ -49,6 +49,7 @@ internal fun <Res> HttpKlientResponse<ByteArray>.tilTypetRespons(
  * Deserialiserer respons-bytene med Jackson.
  * Jackson leser bytes direkte og detekterer encoding selv (per JSON-spesifikasjonen), så vi dekoder ikke via `String` først.
  * En tom body gis en egen feilmelding med pekepinn: statuser uten body (typisk `204`) på en ikke-nullable metode er nesten alltid et tegn på at kallet skulle brukt en EllerNull-/UtenSvar-variant.
+ * En JSON-null-body avvises eksplisitt, siden Jackson ellers returnerer Java-null som slipper forbi Kotlin sin non-null-type via generisk type erasure.
  */
 private fun HttpKlientResponse<ByteArray>.deserializeBody(
     responseType: KType,
@@ -65,9 +66,12 @@ private fun HttpKlientResponse<ByteArray>.deserializeBody(
     }
     return Either.catch {
         val javaType = objectMapper.typeFactory.constructType(responseType.javaType)
+        val deserialisert = checkNotNull(objectMapper.readValue<Any?>(body, javaType)) {
+            "Respons-body (status $statusCode) deserialiserte til null, men metoden forventer $responseType."
+        }
         HttpKlientResponse<Any>(
             statusCode = statusCode,
-            body = objectMapper.readValue(body, javaType),
+            body = deserialisert,
             metadata = metadata,
         )
     }.mapLeft { e ->

@@ -22,7 +22,9 @@ inline fun <reified T : Any> HttpKlientError.ResponsMottatt.bodySomJson(): Eithe
 @PublishedApi
 internal fun HttpKlientError.ResponsMottatt.bodySomJsonInternal(type: KType): Either<HttpKlientError.DeserializationError, Any> =
     Either.catch {
-        objectMapper.readValue<Any>(body, objectMapper.typeFactory.constructType(type.javaType))
+        checkNotNull(objectMapper.readValue<Any?>(body, objectMapper.typeFactory.constructType(type.javaType))) {
+            "Feil-body (status $statusCode) deserialiserte til null, men metoden forventer $type."
+        }
     }.mapLeft { e ->
         HttpKlientError.DeserializationError(
             throwable = e,

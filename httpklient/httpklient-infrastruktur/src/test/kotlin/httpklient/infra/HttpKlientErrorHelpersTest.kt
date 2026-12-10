@@ -53,6 +53,19 @@ internal class HttpKlientErrorHelpersTest {
     }
 
     @Test
+    fun `bodySomJson gir DeserializationError når feil-body er json null`() {
+        val metadata = tomMetadata(rawResponseString = "null", statusCode = 403)
+        val uventet = HttpKlientError.UventetStatus(403, "null", metadata)
+
+        val error = uventet.bodySomJson<AvvistDto>().swap().getOrNull()!!
+
+        error.statusCode shouldBe 403
+        error.body shouldBe "null"
+        error.metadata shouldBe metadata
+        error.throwable.shouldBeInstanceOf<IllegalStateException>()
+    }
+
+    @Test
     fun `loggSuksess kan kalles på suksess-responser uten å feile`() = runTest {
         // Sikkerlogg skriver til en dedikert logger; her verifiserer vi kun at hjelperen fungerer på en ekte pipeline-respons (datadeling-paritetsmønsteret).
         val transport = FakeHttpTransport()

@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import no.nav.tiltakspenger.libs.common.FnrGenerator
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Header
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import org.junit.jupiter.api.Test
 import java.net.URI
@@ -42,7 +43,7 @@ internal class HttpKlientTest {
     @Test
     fun `Accept utledes av responsformatet`() {
         bygg(responsFormat = ResponsFormat.Json(typeOf<TestResponseDto>())).headers["Accept"] shouldBe listOf("application/json")
-        bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), setOf(204))).headers["Accept"] shouldBe listOf("application/json")
+        bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), Nullregel.VedStatus(204))).headers["Accept"] shouldBe listOf("application/json")
         bygg(responsFormat = ResponsFormat.PdfBytes).headers["Accept"] shouldBe listOf("application/pdf")
         bygg(responsFormat = ResponsFormat.IngenBody).headers["Accept"] shouldBe null
     }
@@ -79,16 +80,24 @@ internal class HttpKlientTest {
     }
 
     @Test
-    fun `erSuksessStatus utvides med nullVedStatus for JsonEllerNull`() {
+    fun `erSuksessStatus utvides med nullVed for JsonEllerNull`() {
         val vanlig = bygg(responsFormat = ResponsFormat.Json(typeOf<TestResponseDto>()))
         vanlig.erSuksessStatus(200) shouldBe true
         vanlig.erSuksessStatus(204) shouldBe true
         vanlig.erSuksessStatus(404) shouldBe false
 
-        val ellerNull = bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), setOf(404)))
-        ellerNull.erSuksessStatus(200) shouldBe true
+        val vedStatus = bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), Nullregel.VedStatus(404)))
+        vedStatus.erSuksessStatus(200) shouldBe true
         // 404 regnes som suksess (med null-body) uten at konsumenten må gjenta den i godta.
-        ellerNull.erSuksessStatus(404) shouldBe true
-        ellerNull.erSuksessStatus(500) shouldBe false
+        vedStatus.erSuksessStatus(404) shouldBe true
+        vedStatus.erSuksessStatus(500) shouldBe false
+
+        val vedJsonNull = bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), Nullregel.VedJsonNull))
+        vedJsonNull.erSuksessStatus(200) shouldBe true
+        vedJsonNull.erSuksessStatus(404) shouldBe false
+
+        val vedBegge = bygg(responsFormat = ResponsFormat.JsonEllerNull(typeOf<TestResponseDto>(), Nullregel.VedStatusEllerJsonNull(404)))
+        vedBegge.erSuksessStatus(404) shouldBe true
+        vedBegge.erSuksessStatus(500) shouldBe false
     }
 }

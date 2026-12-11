@@ -5,14 +5,15 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.httpklient.HttpKlientError
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
 import java.net.URI
 
 /**
- * EllerNull-variantene: statuser i `nullVedStatus` regnes som suksess med `null`-body og hopper over deserialisering.
- * Dekker meldekortservice-mønsteret (204 → null) og utbetalings simulering (204 → «ingen endring»).
+ * EllerNull-variantene: svar som treffer `nullVed` ([Nullregel]) regnes som suksess med `null`-body.
+ * Dekker meldekortservice-mønsteret (204 → null), utbetalings simulering (204 → «ingen endring») og endepunkter som svarer med JSON-`null`.
  */
 internal class HttpKlientEllerNullTest {
     private val uri = URI.create("http://ellernull.test/ressurs")
@@ -35,7 +36,7 @@ internal class HttpKlientEllerNullTest {
     }
 
     @Test
-    fun `getJsonEllerNull med default nullVedStatus gir UventetStatus for 404 - finnes-ikke-semantikk må sies eksplisitt`() = runTest {
+    fun `getJsonEllerNull med default nullVed gir UventetStatus for 404 - finnes-ikke-semantikk må sies eksplisitt`() = runTest {
         // En stille 404→null-default ville maskert feilstavede URI-er og feilkonfigurerte gateways som «finnes ikke».
         val transport = FakeHttpTransport()
         transport.leggIKøStatus(404, "finnes ikke", contentType = "text/plain")
@@ -48,12 +49,12 @@ internal class HttpKlientEllerNullTest {
     }
 
     @Test
-    fun `getJsonEllerNull gir null-body for 404 når 404 er med i nullVedStatus`() = runTest {
+    fun `getJsonEllerNull gir null-body for 404 når 404 er med i VedStatus`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøStatus(404, "finnes ikke", contentType = "text/plain")
         val klient = fakeHttpKlient(transport)
 
-        val response = klient.getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = setOf(204, 404)).getOrFail()
+        val response = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedStatus(204, 404)).getOrFail()
 
         response.statusCode shouldBe 404
         response.body shouldBe null
@@ -62,17 +63,17 @@ internal class HttpKlientEllerNullTest {
     }
 
     @Test
-    fun `nullVedStatus trenger ikke gjentas i godta`() = runTest {
-        // godta er fortsatt default Alle2xx; 404 regnes som suksess kun i kraft av nullVedStatus.
+    fun `status i VedStatus trenger ikke gjentas i godta`() = runTest {
+        // godta er fortsatt default Alle2xx; 404 regnes som suksess kun i kraft av nullVed.
         val transport = FakeHttpTransport()
         transport.leggIKøStatus(404)
         val klient = fakeHttpKlient(transport)
 
-        klient.getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = setOf(404)).getOrFail().body shouldBe null
+        klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedStatus(404)).getOrFail().body shouldBe null
     }
 
     @Test
-    fun `status utenfor godta og nullVedStatus gir fortsatt UventetStatus`() = runTest {
+    fun `status utenfor godta og nullVed gir fortsatt UventetStatus`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøStatus(500, "feil")
         val klient = fakeHttpKlient(transport)
@@ -119,7 +120,7 @@ internal class HttpKlientEllerNullTest {
     }
 
     @Test
-    fun `json null på ikke-null-status gir DeserializationError også for EllerNull`() = runTest {
+    fun `json null gir DeserializationError når nullVed er VedStatus`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøJson("null")
         val klient = fakeHttpKlient(transport)
@@ -127,5 +128,72 @@ internal class HttpKlientEllerNullTest {
         val error = klient.getJsonEllerNull<TestResponseDto>(uri).swap().getOrNull()!!
 
         error.shouldBeInstanceOf<HttpKlientError.DeserializationError>().body shouldBe "null"
+    }
+
+    @Test
+    fun `VedJsonNull gir null-body for json null og avviser tom body`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        transport.leggIKøJson(okJson)
+        transport.leggIKøTomRespons(statusCode = 204)
+        val klient = fakeHttpKlient(transport)
+
+        val jsonNull = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).getOrFail()
+        jsonNull.statusCode shouldBe 200
+        jsonNull.body shouldBe null
+        jsonNull.rawResponseString shouldBe "null"
+
+        val medBody = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).getOrFail()
+        medBody.statusCode shouldBe 200
+        medBody.body shouldBe TestResponseDto(status = "ok", antall = 1)
+
+        val tomBodyFeil = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
+        tomBodyFeil.shouldBeInstanceOf<HttpKlientError.DeserializationError>().statusCode shouldBe 204
+    }
+
+    @Test
+    fun `VedStatusEllerJsonNull gir null-body for både oppgitt status og json null`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøTomRespons(statusCode = 204)
+        transport.leggIKøJson("null")
+        transport.leggIKøJson(okJson)
+        val klient = fakeHttpKlient(transport)
+        val regel = Nullregel.VedStatusEllerJsonNull(204)
+
+        val tom = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = regel).getOrFail()
+        tom.statusCode shouldBe 204
+        tom.body shouldBe null
+
+        val jsonNull = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = regel).getOrFail()
+        jsonNull.statusCode shouldBe 200
+        jsonNull.body shouldBe null
+
+        val medBody = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = regel).getOrFail()
+        medBody.statusCode shouldBe 200
+        medBody.body shouldBe TestResponseDto(status = "ok", antall = 1)
+    }
+
+    @Test
+    fun `postJsonEllerNull støtter VedJsonNull og VedStatusEllerJsonNull for både DTO og SerialisertJson`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        transport.leggIKøJson("null")
+        val klient = fakeHttpKlient(transport)
+
+        val dtoRespons = klient.postJsonEllerNull<TestResponseDto>(
+            uri = uri,
+            body = TestRequestDto(id = "sim", antall = 1),
+            nullVed = Nullregel.VedJsonNull,
+        ).getOrFail()
+        dtoRespons.statusCode shouldBe 200
+        dtoRespons.body shouldBe null
+
+        val serialisertRespons = klient.postJsonEllerNull<TestResponseDto>(
+            uri = uri,
+            body = SerialisertJson("""{"ferdig":true}"""),
+            nullVed = Nullregel.VedStatusEllerJsonNull(204),
+        ).getOrFail()
+        serialisertRespons.statusCode shouldBe 200
+        serialisertRespons.body shouldBe null
     }
 }

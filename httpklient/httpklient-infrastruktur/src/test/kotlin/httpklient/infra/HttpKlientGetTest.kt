@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Header
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
@@ -95,7 +96,7 @@ internal class HttpKlientGetTest {
 
         val response = klient.getJsonEllerNull<TestResponseDto>(
             uri = URI.create("http://not-modified.test/not-modified"),
-            nullVedStatus = setOf(304),
+            nullVed = Nullregel.VedStatus(304),
         ).getOrFail()
 
         response.statusCode shouldBe 304

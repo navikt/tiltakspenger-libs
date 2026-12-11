@@ -5,7 +5,9 @@ import no.nav.tiltakspenger.libs.common.Loggmaskert
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDeler
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.girNullVedStatus
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.godtar
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -180,8 +182,8 @@ internal sealed interface ResponsFormat {
     /** Deserialiseres fra JSON med Jackson til [type]. */
     data class Json(val type: KType) : ResponsFormat
 
-    /** Som [Json], men statuser i [nullVedStatus] regnes som suksess med `null`-body og hopper over deserialisering. */
-    data class JsonEllerNull(val type: KType, val nullVedStatus: Set<Int>) : ResponsFormat
+    /** Som [Json], men svar som treffer [nullVed] regnes som suksess med `null`-body. */
+    data class JsonEllerNull(val type: KType, val nullVed: Nullregel) : ResponsFormat
 
     /** Rå bytes, aldri dekodet som tekst (PDF). */
     data object PdfBytes : ResponsFormat
@@ -191,11 +193,11 @@ internal sealed interface ResponsFormat {
 }
 
 /**
- * Det effektive suksess-predikatet for kallet: [Statusregel]-en, utvidet med [ResponsFormat.JsonEllerNull.nullVedStatus] når det er relevant.
- * En `getJsonEllerNull(nullVedStatus = setOf(204, 404))` trenger altså ikke (og skal ikke) gjenta statusene i `godta`.
+ * Det effektive suksess-predikatet for kallet: [Statusregel]-en, utvidet med statusene i [ResponsFormat.JsonEllerNull.nullVed] når det er relevant.
+ * En `getJsonEllerNull(nullVed = Nullregel.VedStatus(204, 404))` trenger altså ikke (og skal ikke) gjenta statusene i `godta`.
  */
 internal fun HttpKlientRequest.erSuksessStatus(statusCode: Int): Boolean {
     if (godta.godtar(statusCode)) return true
     val format = responsFormat
-    return format is ResponsFormat.JsonEllerNull && statusCode in format.nullVedStatus
+    return format is ResponsFormat.JsonEllerNull && format.nullVed.girNullVedStatus(statusCode)
 }

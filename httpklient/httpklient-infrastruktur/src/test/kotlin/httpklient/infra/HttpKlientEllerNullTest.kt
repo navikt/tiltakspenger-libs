@@ -9,7 +9,9 @@ import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.JsonNode
 import java.net.URI
+import java.time.LocalDate
 
 /**
  * EllerNull-variantene: svar som treffer `nullVed` ([Nullregel]) regnes som suksess med `null`-body.
@@ -131,6 +133,17 @@ internal class HttpKlientEllerNullTest {
     }
 
     @Test
+    fun `getJson med JsonNode bevarer JSON-null som NullNode`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        val klient = fakeHttpKlient(transport)
+
+        val response = klient.getJson<JsonNode>(uri).getOrFail()
+
+        response.body.isNull shouldBe true
+    }
+
+    @Test
     fun `VedJsonNull gir null-body for json null og avviser tom body`() = runTest {
         val transport = FakeHttpTransport()
         transport.leggIKøJson("null")
@@ -149,6 +162,45 @@ internal class HttpKlientEllerNullTest {
 
         val tomBodyFeil = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
         tomBodyFeil.shouldBeInstanceOf<HttpKlientError.DeserializationError>().statusCode shouldBe 204
+    }
+
+    @Test
+    fun `VedJsonNull gir Kotlin-null også når måltypen er JsonNode`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null")
+        val klient = fakeHttpKlient(transport)
+
+        val response = klient.getJsonEllerNull<JsonNode>(uri, nullVed = Nullregel.VedJsonNull).getOrFail()
+
+        response.body shouldBe null
+    }
+
+    @Test
+    fun `VedJsonNull avviser andre JSON-verdier som Jackson konverterer til null`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("\"\"")
+        val klient = fakeHttpKlient(transport)
+
+        val error = klient.getJsonEllerNull<LocalDate>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
+
+        error.shouldBeInstanceOf<HttpKlientError.DeserializationError>().body shouldBe "\"\""
+    }
+
+    @Test
+    fun `VedJsonNull lar ikke trailing tokens eller ugyldig innhold etter null passere`() = runTest {
+        val transport = FakeHttpTransport()
+        transport.leggIKøJson("null true")
+        transport.leggIKøJson("null bogus")
+        transport.leggIKøJson("null true")
+        val klient = fakeHttpKlient(transport)
+
+        val trailingTokenError = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
+        val bogusError = klient.getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
+        val jsonNodeTrailingError = klient.getJsonEllerNull<JsonNode>(uri, nullVed = Nullregel.VedJsonNull).swap().getOrNull()!!
+
+        trailingTokenError.shouldBeInstanceOf<HttpKlientError.DeserializationError>()
+        bogusError.shouldBeInstanceOf<HttpKlientError.DeserializationError>()
+        jsonNodeTrailingError.shouldBeInstanceOf<HttpKlientError.DeserializationError>()
     }
 
     @Test

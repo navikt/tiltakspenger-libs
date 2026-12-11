@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test
 import java.time.Instant
 
 /**
- * De rene kall-parametertypene: Header/NavHeadere, Statusregel, SerialisertJson, KlientAuth og HttpMethod.
+ * De rene kall-parametertypene: Header/NavHeadere, Statusregel, Nullregel, SerialisertJson, KlientAuth og HttpMethod.
  */
 internal class KallTyperTest {
 
@@ -54,6 +54,45 @@ internal class KallTyperTest {
         }
         Statusregel.Eksakt(200, 202).statuser shouldBe setOf(200, 202)
         Statusregel.Alle2xx shouldBe Statusregel.Alle2xx
+    }
+
+    @Test
+    fun `Nullregel validerer statuskoder og evaluerer status og json-null per variant`() {
+        shouldThrowWithMessage<IllegalArgumentException>("VedStatus må ha minst én statuskode") {
+            Nullregel.VedStatus(emptySet())
+        }
+        shouldThrowWithMessage<IllegalArgumentException>("Statuskode må være tresifret, var 99") {
+            Nullregel.VedStatus(99)
+        }
+        shouldThrowWithMessage<IllegalArgumentException>("Statuskode må være tresifret, var 1000") {
+            Nullregel.VedStatus(1000)
+        }
+        shouldThrowWithMessage<IllegalArgumentException>("VedStatusEllerJsonNull må ha minst én statuskode") {
+            Nullregel.VedStatusEllerJsonNull(emptySet())
+        }
+        shouldThrowWithMessage<IllegalArgumentException>("Statuskode må være tresifret, var 99") {
+            Nullregel.VedStatusEllerJsonNull(99)
+        }
+        shouldThrowWithMessage<IllegalArgumentException>("Statuskode må være tresifret, var 1000") {
+            Nullregel.VedStatusEllerJsonNull(1000)
+        }
+
+        val vedStatus = Nullregel.VedStatus(204, 404)
+        vedStatus.statuser shouldBe setOf(204, 404)
+        vedStatus.girNullVedStatus(204).shouldBeTrue()
+        vedStatus.girNullVedStatus(200).shouldBeFalse()
+        vedStatus.tillaterJsonNull().shouldBeFalse()
+
+        val vedJsonNull = Nullregel.VedJsonNull
+        vedJsonNull shouldBe Nullregel.VedJsonNull
+        vedJsonNull.girNullVedStatus(204).shouldBeFalse()
+        vedJsonNull.tillaterJsonNull().shouldBeTrue()
+
+        val begge = Nullregel.VedStatusEllerJsonNull(204, 404)
+        begge.statuser shouldBe setOf(204, 404)
+        begge.girNullVedStatus(404).shouldBeTrue()
+        begge.girNullVedStatus(200).shouldBeFalse()
+        begge.tillaterJsonNull().shouldBeTrue()
     }
 
     @Test

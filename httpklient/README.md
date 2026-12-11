@@ -34,7 +34,7 @@ val klient = HttpKlient(
 | Behov | Metode |
 |---|---|
 | JSON inn/ut | `getJson<T>`, `postJson<T>` (DTO eller `SerialisertJson`) |
-| JSON ut, `null` på gitte statuser | `getJsonEllerNull<T>`, `postJsonEllerNull<T>` |
+| JSON ut, `null` etter `Nullregel` | `getJsonEllerNull<T>`, `postJsonEllerNull<T>` |
 | JSON inn, kun status ut | `postJsonUtenSvar`, `putJsonUtenSvar`, `patchJsonUtenSvar` |
 | PDF ut | `postJsonMotPdf`, `getPdf` |
 | Binært inn (bilde mot pdfgen) | `postBytesMotPdf(bytes, contentType)` |
@@ -95,7 +95,7 @@ De låner kallerens array; muterer du den etter at delen er konstruert, går det
 
 En tom body kan ikke deserialiseres til en DTO.
 Et `204`-svar med en DTO som response-type gir derfor `HttpKlientError.DeserializationError` med en feilmelding som peker videre.
-Bruk `getJsonEllerNull`/`postJsonEllerNull` med `nullVedStatus`, eller en `UtenSvar`-variant, for endepunkter som kan svare uten body.
+Bruk `getJsonEllerNull`/`postJsonEllerNull` med `nullVed` (`Nullregel.VedStatus`, `Nullregel.VedJsonNull` eller `Nullregel.VedStatusEllerJsonNull`), eller en `UtenSvar`-variant, for endepunkter som kan svare uten body eller med JSON-`null`.
 
 En `Statusregel.Eksakt` som godtar `204`/`205` avvises fail-fast når bodyen faktisk skal deserialiseres, siden RFC 9110 garanterer at de statusene er uten body.
 Det gjelder også `postTekst`/`postForm`/`postMultipart`, men kun for DTO-responstyper: `postTekst<Unit>(godta = Statusregel.Eksakt(204))` er lovlig og riktig for endepunkter som tilgangsmaskinen, som svarer `204` uten innhold.

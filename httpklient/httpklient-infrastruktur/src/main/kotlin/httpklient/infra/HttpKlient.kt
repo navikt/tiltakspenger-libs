@@ -10,6 +10,7 @@ import no.nav.tiltakspenger.libs.httpklient.infra.circuitbreaker.CircuitBreakerC
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Header
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.HttpMethod
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDeler
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.erUtenLinjeskift
@@ -80,18 +81,19 @@ class HttpKlient(
         getJsonIntern(typeOf<Res>(), uri, headere, bearerToken, godta)
 
     /**
-     * GET → JSON eller `null` når statusen er i [nullVedStatus].
-     * Mentalmodell: [godta] er statusene som skal parses, [nullVedStatus] er statusene som gir `null` uten deserialisering, og suksesskontrakten for kallet er summen av dem.
-     * Default er kun `204`: en stille `404 → null`-default ville maskert feilstavede URI-er og feilkonfigurerte gateways som «finnes ikke» — oppslag der `404` faktisk betyr det, sier det eksplisitt med `nullVedStatus = setOf(204, 404)`.
+     * GET → JSON eller `null` etter [nullVed].
+     * Mentalmodell: [godta] er statusene som skal parses, [nullVed] styrer når responsen gir `null` (gitte statuser uten deserialisering, JSON-`null`, eller begge), og suksesskontrakten for kallet er summen av dem.
+     * Default er kun status `204`: en stille `404 → null`- eller JSON-`null`-default ville maskert feilstavede URI-er, feilkonfigurerte gateways og uventede tomme svar.
+     * Oppslag der `404` eller JSON-`null` faktisk betyr «finnes ikke» eller «ingen endring», sier det eksplisitt med for eksempel `nullVed = Nullregel.VedStatus(204, 404)` eller `nullVed = Nullregel.VedJsonNull`.
      */
     suspend inline fun <reified Res : Any> getJsonEllerNull(
         uri: URI,
-        nullVedStatus: Set<Int> = setOf(204),
+        nullVed: Nullregel = Nullregel.VedStatus(204),
         headere: List<Header> = emptyList(),
         bearerToken: AccessToken? = null,
         godta: Statusregel = Statusregel.Alle2xx,
     ): Either<HttpKlientError, HttpKlientResponse<Res?>> =
-        getJsonEllerNullIntern(typeOf<Res>(), uri, nullVedStatus, headere, bearerToken, godta)
+        getJsonEllerNullIntern(typeOf<Res>(), uri, nullVed, headere, bearerToken, godta)
 
     /** POST JSON-DTO → JSON. [body] serialiseres med `tiltakspenger-libs/json` ([HttpKlientError.SerializationError] ved feil). */
     suspend inline fun <reified Res : Any> postJson(
@@ -116,27 +118,30 @@ class HttpKlient(
     ): Either<HttpKlientError, HttpKlientResponse<Res>> =
         postSerialisertJsonIntern(typeOf<Res>(), uri, body, headere, bearerToken, godta)
 
-    /** Som [postJson], men statuser i [nullVedStatus] regnes som suksess med `null`-body (f.eks. utbetalings simulering der `204` betyr «ingen endring»). */
+    /**
+     * Som [postJson], men svar som treffer [nullVed] regnes som suksess med `null`-body.
+     * Brukes for eksempel for utbetalings simulering der `204` betyr «ingen endring», eller endepunkter som svarer `200` med JSON-`null`.
+     */
     suspend inline fun <reified Res : Any> postJsonEllerNull(
         uri: URI,
         body: Any,
-        nullVedStatus: Set<Int> = setOf(204),
+        nullVed: Nullregel = Nullregel.VedStatus(204),
         headere: List<Header> = emptyList(),
         bearerToken: AccessToken? = null,
         godta: Statusregel = Statusregel.Alle2xx,
     ): Either<HttpKlientError, HttpKlientResponse<Res?>> =
-        postJsonEllerNullIntern(typeOf<Res>(), uri, body, nullVedStatus, headere, bearerToken, godta)
+        postJsonEllerNullIntern(typeOf<Res>(), uri, body, nullVed, headere, bearerToken, godta)
 
     /** Som [postJsonEllerNull], men med ferdigserialisert JSON som sendes verbatim. */
     suspend inline fun <reified Res : Any> postJsonEllerNull(
         uri: URI,
         body: SerialisertJson,
-        nullVedStatus: Set<Int> = setOf(204),
+        nullVed: Nullregel = Nullregel.VedStatus(204),
         headere: List<Header> = emptyList(),
         bearerToken: AccessToken? = null,
         godta: Statusregel = Statusregel.Alle2xx,
     ): Either<HttpKlientError, HttpKlientResponse<Res?>> =
-        postSerialisertJsonEllerNullIntern(typeOf<Res>(), uri, body, nullVedStatus, headere, bearerToken, godta)
+        postSerialisertJsonEllerNullIntern(typeOf<Res>(), uri, body, nullVed, headere, bearerToken, godta)
 
     // ---------- JSON inn, kun status ut ----------
     // Bodyen ignoreres typemessig, men fanges alltid lesbart i metadata.rawResponseString.
@@ -296,7 +301,7 @@ class HttpKlient(
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "getJson")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "getJson", hint = "Bruk getJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.")
+        krevIkkeTomBodyStatuser(godta, metodenavn = "getJson", hint = "Bruk getJsonEllerNull(nullVed = ...) eller en UtenSvar-variant.")
         return utfør(HttpMethod.GET, uri, headere, bearerToken, godta, HttpKlientRequest.Body.Ingen, ResponsFormat.Json(type))
     }
 
@@ -304,14 +309,14 @@ class HttpKlient(
     internal suspend fun <Res> getJsonEllerNullIntern(
         type: KType,
         uri: URI,
-        nullVedStatus: Set<Int>,
+        nullVed: Nullregel,
         headere: List<Header>,
         bearerToken: AccessToken?,
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "getJsonEllerNull")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "getJsonEllerNull", hint = "Legg den i nullVedStatus i stedet.")
-        return utfør(HttpMethod.GET, uri, headere, bearerToken, godta, HttpKlientRequest.Body.Ingen, ResponsFormat.JsonEllerNull(type, krevIkkeTomme(nullVedStatus)))
+        krevIkkeTomBodyStatuser(godta, metodenavn = "getJsonEllerNull", hint = "Legg den i nullVed i stedet.")
+        return utfør(HttpMethod.GET, uri, headere, bearerToken, godta, HttpKlientRequest.Body.Ingen, ResponsFormat.JsonEllerNull(type, nullVed))
     }
 
     @PublishedApi
@@ -324,7 +329,7 @@ class HttpKlient(
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "postJson")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "postJson", hint = "Bruk postJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.")
+        krevIkkeTomBodyStatuser(godta, metodenavn = "postJson", hint = "Bruk postJsonEllerNull(nullVed = ...) eller en UtenSvar-variant.")
         return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, jsonBody(body), ResponsFormat.Json(type))
     }
 
@@ -338,7 +343,7 @@ class HttpKlient(
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "postJson")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "postJson", hint = "Bruk postJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.")
+        krevIkkeTomBodyStatuser(godta, metodenavn = "postJson", hint = "Bruk postJsonEllerNull(nullVed = ...) eller en UtenSvar-variant.")
         return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, HttpKlientRequest.Body.FerdigJson(body.json), ResponsFormat.Json(type))
     }
 
@@ -347,14 +352,14 @@ class HttpKlient(
         type: KType,
         uri: URI,
         body: Any,
-        nullVedStatus: Set<Int>,
+        nullVed: Nullregel,
         headere: List<Header>,
         bearerToken: AccessToken?,
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "postJsonEllerNull")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "postJsonEllerNull", hint = "Legg den i nullVedStatus i stedet.")
-        return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, jsonBody(body), ResponsFormat.JsonEllerNull(type, krevIkkeTomme(nullVedStatus)))
+        krevIkkeTomBodyStatuser(godta, metodenavn = "postJsonEllerNull", hint = "Legg den i nullVed i stedet.")
+        return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, jsonBody(body), ResponsFormat.JsonEllerNull(type, nullVed))
     }
 
     @PublishedApi
@@ -362,14 +367,14 @@ class HttpKlient(
         type: KType,
         uri: URI,
         body: SerialisertJson,
-        nullVedStatus: Set<Int>,
+        nullVed: Nullregel,
         headere: List<Header>,
         bearerToken: AccessToken?,
         godta: Statusregel,
     ): Either<HttpKlientError, HttpKlientResponse<Res>> {
         krevStøttetJsonResponsType(type, metodenavn = "postJsonEllerNull")
-        krevIkkeTomBodyStatuser(godta, metodenavn = "postJsonEllerNull", hint = "Legg den i nullVedStatus i stedet.")
-        return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, HttpKlientRequest.Body.FerdigJson(body.json), ResponsFormat.JsonEllerNull(type, krevIkkeTomme(nullVedStatus)))
+        krevIkkeTomBodyStatuser(godta, metodenavn = "postJsonEllerNull", hint = "Legg den i nullVed i stedet.")
+        return utfør(HttpMethod.POST, uri, headere, bearerToken, godta, HttpKlientRequest.Body.FerdigJson(body.json), ResponsFormat.JsonEllerNull(type, nullVed))
     }
 
     @PublishedApi
@@ -513,11 +518,6 @@ internal fun jsonEllerUnitResponsFormat(type: KType, metodenavn: String, godta: 
         krevIkkeTomBodyStatuser(godta, metodenavn = metodenavn, hint = "Bruk $metodenavn<Unit> når bodyen skal ignoreres.")
         ResponsFormat.Json(type)
     }
-}
-
-internal fun krevIkkeTomme(nullVedStatus: Set<Int>): Set<Int> {
-    require(nullVedStatus.isNotEmpty()) { "nullVedStatus kan ikke være tom — bruk metoden uten EllerNull i stedet." }
-    return nullVedStatus
 }
 
 /** URL-enkoder feltene til én `application/x-www-form-urlencoded`-body; gjentatte nøkler bevares. */

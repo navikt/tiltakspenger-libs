@@ -7,6 +7,7 @@ import no.nav.tiltakspenger.libs.common.FnrGenerator
 import no.nav.tiltakspenger.libs.common.getOrFail
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.MultipartDeler
+import no.nav.tiltakspenger.libs.httpklient.infra.kall.Nullregel
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.SerialisertJson
 import no.nav.tiltakspenger.libs.httpklient.infra.kall.Statusregel
 import no.nav.tiltakspenger.libs.httpklient.infra.transport.FakeHttpTransport
@@ -114,41 +115,34 @@ internal class HttpKlientGuardsTest {
     @Test
     fun `Eksakt med 204 eller 205 på ikke-nullable Json-metode avvises med pekepinn til EllerNull`() = runTest {
         shouldThrowWithMessage<IllegalArgumentException>(
-            "postJson kan ikke godta status 204 — den har per RFC 9110 ingen body. Bruk postJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.",
+            "postJson kan ikke godta status 204 — den har per RFC 9110 ingen body. Bruk postJsonEllerNull(nullVed = ...) eller en UtenSvar-variant.",
         ) {
             klient().postJson<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 204))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
-            "getJson kan ikke godta status 205 — den har per RFC 9110 ingen body. Bruk getJsonEllerNull(nullVedStatus = ...) eller en UtenSvar-variant.",
+            "getJson kan ikke godta status 205 — den har per RFC 9110 ingen body. Bruk getJsonEllerNull(nullVed = ...) eller en UtenSvar-variant.",
         ) {
             klient().getJson<TestResponseDto>(uri, godta = Statusregel.Eksakt(205))
         }
     }
 
     @Test
-    fun `Eksakt med 204 eller 205 i godta på EllerNull-metode avvises med pekepinn til nullVedStatus`() = runTest {
-        // 204/205 hører hjemme i nullVedStatus — i godta ville de forsøkt deserialisering av en garantert tom body ved runtime.
+    fun `Eksakt med 204 eller 205 i godta på EllerNull-metode avvises med pekepinn til nullVed`() = runTest {
+        // 204/205 hører hjemme i nullVed — i godta ville de forsøkt deserialisering av en garantert tom body ved runtime.
         shouldThrowWithMessage<IllegalArgumentException>(
-            "getJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
+            "getJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVed i stedet.",
         ) {
-            klient().getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = setOf(404), godta = Statusregel.Eksakt(200, 204))
+            klient().getJsonEllerNull<TestResponseDto>(uri, nullVed = Nullregel.VedStatus(404), godta = Statusregel.Eksakt(200, 204))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
-            "postJsonEllerNull kan ikke godta status 205 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
+            "postJsonEllerNull kan ikke godta status 205 — den har per RFC 9110 ingen body. Legg den i nullVed i stedet.",
         ) {
             klient().postJsonEllerNull<TestResponseDto>(uri, TestRequestDto(id = "a", antall = 1), godta = Statusregel.Eksakt(200, 205))
         }
         shouldThrowWithMessage<IllegalArgumentException>(
-            "postJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVedStatus i stedet.",
+            "postJsonEllerNull kan ikke godta status 204 — den har per RFC 9110 ingen body. Legg den i nullVed i stedet.",
         ) {
             klient().postJsonEllerNull<TestResponseDto>(uri, SerialisertJson("""{"id":"a"}"""), godta = Statusregel.Eksakt(200, 204))
-        }
-    }
-
-    @Test
-    fun `tom nullVedStatus avvises med pekepinn til metoden uten EllerNull`() = runTest {
-        shouldThrowWithMessage<IllegalArgumentException>("nullVedStatus kan ikke være tom — bruk metoden uten EllerNull i stedet.") {
-            klient().getJsonEllerNull<TestResponseDto>(uri, nullVedStatus = emptySet())
         }
     }
 }

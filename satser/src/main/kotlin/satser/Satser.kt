@@ -16,7 +16,8 @@ class Satser {
                 Sats(Periode(1.januar(2023), 31.desember(2023)), 268, 201, 52, 39),
                 Sats(Periode(1.januar(2024), 31.desember(2024)), 285, 214, 53, 40),
                 Sats(Periode(1.januar(2025), 31.desember(2025)), 298, 224, 55, 41),
-                Sats(Periode(1.januar(2026), 31.desember(9999)), 312, 234, 56, 42),
+                Sats(Periode(1.januar(2026), 31.desember(2026)), 312, 234, 56, 42),
+                Sats(Periode(1.januar(2027), 31.desember(9999)), 327, 245, 58, 44),
             )
 
         /**

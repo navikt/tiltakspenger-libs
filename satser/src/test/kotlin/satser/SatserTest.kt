@@ -47,19 +47,28 @@ internal class SatserTest {
 
     @Test
     fun `skal returnere korrekt sats for 2026`() {
+        listOf(1.januar(2026), 31.desember(2026)).forEach { dato ->
+            val satsdag = Satser.sats(dato)
+            satsdag.sats shouldBe 312
+            satsdag.satsRedusert shouldBe 234
+            satsdag.satsBarnetillegg shouldBe 56
+            satsdag.satsBarnetilleggRedusert shouldBe 42
+        }
+    }
+
+    @Test
+    fun `skal returnere korrekt sats fra 2027 fram til neste satsendring`() {
         listOf(
-            1.januar(2026),
-            31.desember(2026),
             1.januar(2027),
             31.desember(2027),
             1.januar(9999),
             31.desember(9999),
         ).forEach { dato ->
             val satsdag = Satser.sats(dato)
-            satsdag.sats shouldBe 312
-            satsdag.satsRedusert shouldBe 234
-            satsdag.satsBarnetillegg shouldBe 56
-            satsdag.satsBarnetilleggRedusert shouldBe 42
+            satsdag.sats shouldBe 327
+            satsdag.satsRedusert shouldBe 245
+            satsdag.satsBarnetillegg shouldBe 58
+            satsdag.satsBarnetilleggRedusert shouldBe 44
         }
     }
 
